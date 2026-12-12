@@ -86,6 +86,21 @@ object ShizukuBridgeManager {
 
     fun refresh() = onMain { if (installed) lifecycle.refresh() }
     fun requestPermission() = onMain { if (installed) lifecycle.requestPermission() }
+    fun permissionReport(): String = try {
+        if (!Shizuku.pingBinder()) "Shizuku is stopped."
+        else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) "Authorize OpenStudio in Shizuku first."
+        else {
+            val names = listOf("CAPTURE_AUDIO_OUTPUT", "MODIFY_AUDIO_ROUTING", "MODIFY_PHONE_STATE", "BLUETOOTH_PRIVILEGED")
+            val lines = names.map { name ->
+                val granted = Shizuku.checkRemotePermission("android.permission.$name") == PackageManager.PERMISSION_GRANTED
+                "$name: ${if (granted) "granted" else "not granted"}"
+            }
+            (listOf("Shizuku UID: ${Shizuku.getUid()}") + lines + "Permission results do not establish cellular media availability.").joinToString("\n")
+        }
+    } catch (e: Exception) {
+        "Permission diagnostic unavailable (${e.javaClass.simpleName})."
+    }
+
     fun status(): String = connectionStatus.value
     fun ping(): Boolean = Shizuku.pingBinder()
     fun service(): IAudioBridgeService? = remote?.takeIf { it.asBinder().isBinderAlive }

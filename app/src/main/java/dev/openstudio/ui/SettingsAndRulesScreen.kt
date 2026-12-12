@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -46,6 +47,7 @@ fun SettingsAndRulesScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var testingRoute by remember { mutableStateOf(false) }
+    var permissionStatus by remember { mutableStateOf("") }
     var routeStatus by remember { mutableStateOf("Bluetooth route not checked") }
     var rules by remember { mutableStateOf(StudioRepository.rules()) }
     Column(
@@ -81,6 +83,8 @@ fun SettingsAndRulesScreen(
         }) { Text(if (testingRoute) "Testing…" else "Test Bluetooth PCM (no call)") }
         Text(routeStatus)
         Button(onClick = onShizuku) { Text("Connect Shizuku") }
+        OutlinedButton(onClick = { permissionStatus = ShizukuBridgeManager.permissionReport() }) { Text("Check Shizuku permissions") }
+        if (permissionStatus.isNotBlank()) Text(permissionStatus)
         Button(onClick = onCallScreening) { Text("Become call screener") }
         Button(onClick = onDialer) { Text("Become the phone app") }
         Button(onClick = onBattery) { Text("Ignore battery limits") }
