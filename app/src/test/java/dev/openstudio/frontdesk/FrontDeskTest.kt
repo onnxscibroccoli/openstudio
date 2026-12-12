@@ -6,7 +6,8 @@ import org.junit.Test
 class FrontDeskTest {
     @Test fun menuOrderAndTimeout() {
         val desk = FrontDesk(DeskConfig())
-        assertTrue(desk.begin("6175550100").contains("Ian Jules Cossette"))
+        assertTrue(desk.begin("6175550100").contains("Ringing handset"))
+        assertTrue(desk.timeout().contains("Ian Jules Cossette"))
         assertTrue(desk.timeout().contains("Jules Gutter Cleaning"))
         assertTrue(desk.timeout().contains("other inquiries"))
         assertTrue(desk.timeout().contains("spam filter"))
@@ -15,8 +16,17 @@ class FrontDeskTest {
     }
     @Test fun businessPriorityAndEarlySelection() {
         val desk = FrontDesk(DeskConfig())
-        desk.begin("6175550100"); desk.digit('2')
+        desk.begin("6175550100"); desk.timeout(); desk.digit('2')
         assertEquals(DeskRoute.BUSINESS_PRIORITY, desk.route)
+    }
+    @Test fun answeringPreventsVoicemail() {
+        val desk = FrontDesk(DeskConfig())
+        desk.begin("6175550100")
+        assertEquals(DeskStage.RINGING, desk.stage)
+        assertTrue(desk.answer())
+        desk.timeout()
+        assertEquals(DeskStage.FINISHED, desk.stage)
+        assertEquals(DeskRoute.RING, desk.route)
     }
     @Test fun geographicScreenWithRecovery() {
         val desk = FrontDesk(DeskConfig())

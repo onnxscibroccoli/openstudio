@@ -48,16 +48,16 @@ fun FrontDeskScreen() {
         prompt = text
         route = desk.route?.name ?: "Waiting for selection"
         generation++
-        if (speechReady) engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "desk-$generation")
+        if (speechReady && desk.stage != DeskStage.RINGING) engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "desk-$generation")
     }
     LaunchedEffect(generation, running) {
         if (!running || desk.stage == DeskStage.FINISHED) return@LaunchedEffect
         // Wait for speech completion before beginning the inter-option delay.
-        if (speechReady) {
+        if (speechReady && desk.stage != DeskStage.RINGING) {
             delay(500)
             repeat(100) { if (engine?.isSpeaking == true) delay(100) }
         }
-        delay(config.waitSeconds * 1000L)
+        delay((if (desk.stage == DeskStage.RINGING) config.ringSeconds else config.waitSeconds) * 1000L)
         publish(desk.timeout())
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -72,9 +72,13 @@ fun FrontDeskScreen() {
         }) { Text("Start menu preview") }
         Text(prompt)
         Text(route)
+        if (desk.stage == DeskStage.RINGING && running) {
+            Button(onClick = { if (desk.answer()) { running = false; publish(desk.prompt()) } }) { Text("Simulate answering handset") }
+            OutlinedButton(onClick = { publish(desk.timeout()) }) { Text("Simulate no answer") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf('1', '2', '3').forEach { digit ->
-                Button(enabled = running, onClick = { publish(desk.digit(digit)) }) { Text(digit.toString()) }
+                Button(enabled = running && desk.stage != DeskStage.RINGING, onClick = { publish(desk.digit(digit)) }) { Text(digit.toString()) }
             }
             OutlinedButton(onClick = { running = false; engine?.stop() }) { Text("Stop") }
         }

@@ -12,6 +12,8 @@ Example (omitted properties use defaults):
   "personalName": "Ian Jules Cossette",
   "businessName": "Jules Gutter Cleaning",
   "waitSeconds": 5,
+  "ringFirst": true,
+  "ringSeconds": 25,
   "screenAreaCodes": ["267", "215", "445"],
   "allowedNumbers": [],
   "maxScreenTurns": 3,
@@ -19,7 +21,10 @@ Example (omitted properties use defaults):
 }
 ```
 
-The defaults include 15 PA and 41 CA geographic NPAs. These are screening hints,
+By default, callers outside the screening area-code list ring the handset for
+25 seconds; answering stops the menu, and no answer begins the staged menu.
+These are simulated transitions until a live media gateway is connected.
+The defaults include PA and CA geographic NPAs. These are screening hints,
 not proof of a caller's location or legitimacy. An allowlisted caller overrides
 geographic screening. Screened callers retain options 1/2/3 for legitimate
 messages; no paid model or network TTS is needed. The prompt bank contains
