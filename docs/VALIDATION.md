@@ -23,8 +23,13 @@ Baseline inspected: ebeb0cce5bb9121e8bb6d13b73931f49d4728b33 (2026-12-12).
   denial, duplicate requests/binds, permission revocation, bind exception, timeout,
   late callback, Binder death/restart, and unsupported server.
 - Android build/test/lint results must come from the candidate commit's CI run.
-- Desktop Commander device discovery succeeded, but remote commands timed out.
-  No device install, on-device permission handshake or telephone call is verified.
+- Desktop Commander reconnected on 2026-12-12. The existing handset package
+  and Shizuku package are installed; Termux rish responds as UID 2000.
+  Termux adb has a libc++ symbol mismatch. No new candidate install or
+  OpenStudio permission handshake is yet verified.
+- Run 49014843790 compiled and ran unit tests, but reported eight lint errors.
+  Removed unsupported signature permissions and unused experimental media code,
+  and guarded API 29 screening calls. The next CI run must verify these changes.
 
 ## Production blockers
 

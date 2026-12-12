@@ -75,7 +75,7 @@ object ShizukuBridgeManager {
                 .daemon(false)
                 .processNameSuffix("bridge")
                 .debuggable(false)
-                .version(2)
+                .version(3)
             Shizuku.addRequestPermissionResultListener(permissionListener)
             Shizuku.addBinderDeadListener(deadListener)
             installed = true

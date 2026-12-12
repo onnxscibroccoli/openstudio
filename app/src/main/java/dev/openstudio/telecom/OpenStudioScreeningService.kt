@@ -29,8 +29,10 @@ class OpenStudioScreeningService : CallScreeningService() {
         val response = CallResponse.Builder()
         when (action) {
             ScreenAction.REJECT -> response.setRejectCall(true).setDisallowCall(true).setSkipNotification(false)
-            ScreenAction.RING -> response.setSilenceCall(false)
-            ScreenAction.SCREEN -> response.setSilenceCall(true).setSkipNotification(false)
+            ScreenAction.RING -> Unit
+            ScreenAction.SCREEN -> if (Build.VERSION.SDK_INT >= 29) {
+                response.setSilenceCall(true).setSkipNotification(false)
+            } else Unit
         }
         respondToCall(details, response.build())
     }

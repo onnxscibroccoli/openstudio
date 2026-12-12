@@ -2,7 +2,9 @@
 
 Native Android call-screening and local PBX prototype. **Not production ready.**
 The current remediation branch fixes Shizuku connection handling and SIP message
-parsing; it does not claim verified cellular audio capture or injection.
+parsing; it does not claim verified cellular audio capture or injection. Unused experimental
+cellular capture and loopback implementations are removed from the active build;
+Shizuku UserService is handshake-only and all media requests fail closed.
 
 ## Current capabilities
 
