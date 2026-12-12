@@ -1,6 +1,5 @@
 package dev.openstudio.telecom
 
-import android.app.role.RoleManager
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
@@ -16,16 +15,13 @@ class OpenStudioScreeningService : CallScreeningService() {
         val number = details.handle?.schemeSpecificPart ?: ""
         val name = callerName(details)
         val stir = stirOf(details)
-        val dialer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
-        } else {
-            false
-        }
-        val proposed = if (dialer) fastAction(number, name, stir) else ScreenAction.RING
+        // Android delivers callbacks to the user-authorized screening role; the dialer role is not required.
+        val proposed = runCatching { fastAction(number, name, stir) }.getOrDefault(ScreenAction.RING)
         val action = if (proposed == ScreenAction.SCREEN && !dev.openstudio.audio.AudioTransportFactory.cellularSupported) {
             ScreenAction.RING
         } else proposed
-        CallDirector.remember(number, name, stir, action)
+        // A rejected call is handled here, never carried forward into an unrelated call.
+        CallDirector.remember(number, name, stir, ScreenAction.RING)
         val response = CallResponse.Builder()
         when (action) {
             ScreenAction.REJECT -> response.setRejectCall(true).setDisallowCall(true).setSkipNotification(false)
