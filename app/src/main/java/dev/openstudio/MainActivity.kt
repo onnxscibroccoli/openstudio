@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import dev.openstudio.ui.CallLedgerScreen
 import dev.openstudio.ui.FlowCanvasScreen
 import dev.openstudio.ui.FrontDeskScreen
+import dev.openstudio.ui.CellularDialScreen
 import dev.openstudio.ui.OpenStudioTheme
 import dev.openstudio.ui.SettingsAndRulesScreen
 
@@ -39,12 +40,12 @@ class MainActivity : ComponentActivity() {
         permissions.launch(needed.toTypedArray())
         setContent {
             OpenStudioTheme {
-                var tab by rememberSaveable { mutableIntStateOf(0) }
+                var tab by rememberSaveable { mutableIntStateOf(if (intent?.action == Intent.ACTION_DIAL || intent?.data?.scheme == "tel") 1 else 0) }
                 Scaffold(
                     containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
                     bottomBar = {
                         NavigationBar {
-                            listOf("Desk", "Rules", "Ledger", "Flow").forEachIndexed { index, label ->
+                            listOf("Desk", "Dial", "Rules", "Ledger", "Flow").forEachIndexed { index, label ->
                                 NavigationBarItem(
                                     selected = tab == index,
                                     onClick = { tab = index },
@@ -58,13 +59,14 @@ class MainActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().padding(padding)) {
                         when (tab) {
                             0 -> FrontDeskScreen()
-                            1 -> SettingsAndRulesScreen(
+                            1 -> CellularDialScreen(intent?.data?.schemeSpecificPart.orEmpty())
+                            2 -> SettingsAndRulesScreen(
                                 onCallScreening = { requestRole(RoleManager.ROLE_CALL_SCREENING) },
                                 onDialer = { requestRole(RoleManager.ROLE_DIALER) },
                                 onBattery = { requestBatteryExemption() },
                                 onShizuku = { dev.openstudio.shizuku.ShizukuBridgeManager.requestPermission() },
                             )
-                            2 -> CallLedgerScreen()
+                            3 -> CallLedgerScreen()
                             else -> FlowCanvasScreen()
                         }
                     }

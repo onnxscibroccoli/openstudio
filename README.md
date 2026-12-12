@@ -43,3 +43,5 @@ See [PROVISIONING.md](PROVISIONING.md) for handset setup and
 [docs/VALIDATION.md](docs/VALIDATION.md) for remaining release gates.
 
 See [local front desk configuration](docs/FRONT_DESK.md) for the offline menu preview and JSON schema.
+
+The Dial tab requests ordinary SIM calls through Android Telecom and offers a Bluetooth enable dialog. Live inbound cellular media remains unverified.

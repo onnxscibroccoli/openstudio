@@ -36,3 +36,17 @@ Live cellular media requires a supported physical telephony gateway or
 an app-owned SIP call. A Bluetooth headset route on the same handset is not
 proof of modem duplex PCM access. Never enable automatic answering until
 two-way media, consent and voicemail storage are validated.
+
+## Cellular trunk contract
+
+The requested inbound behavior holds one carrier call open from answer to final
+hangup. Synthetic ringback and local ringing are independent of the carrier's
+call state. Human takeover must not create a second cellular call. A transport
+failure must preserve ordinary telephony rather than silently dropping the call.
+This contract is not a claim of working same-device HFP emulation.
+
+The Dial tab can request an outgoing call through Android Telecom using a
+SIM-subscription PhoneAccount, never a SIP account or caller-ID replacement.
+It preserves the user's normal carrier identity subject to carrier settings.
+No call is placed automatically during tests. The Bluetooth enable action uses
+the Android consent dialog; no location access is required for that action.
