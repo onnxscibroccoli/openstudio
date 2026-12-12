@@ -79,7 +79,7 @@ int bindUdp(int port) {
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port));
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
         close(fd);
         return -1;
@@ -97,45 +97,34 @@ struct SipMsg {
 
 SipMsg parseSip(const std::string& raw) {
     SipMsg msg;
-    std::string text = raw;
-    for (char& c : text) if (c == '\r') c = '\n';
-    std::vector<std::string> lines;
-    std::string cur;
-    for (char c : text) {
-        if (c == '\n') {
-            lines.push_back(cur);
-            cur.clear();
-        } else {
-            cur.push_back(c);
-        }
-    }
-    if (!cur.empty()) lines.push_back(cur);
-    if (lines.empty()) return msg;
-    std::istringstream ls(lines[0]);
+    const auto separator = raw.find("\r\n\r\n");
+    if (separator == std::string::npos) return msg;
+    std::istringstream headers(raw.substr(0, separator));
+    std::string line;
+    if (!std::getline(headers, line)) return msg;
+    std::istringstream first(line);
     std::string a, b, c;
-    ls >> a >> b >> c;
+    first >> a >> b >> c;
     if (a.rfind("SIP/", 0) == 0) msg.status = std::atoi(b.c_str());
-    else {
-        msg.method = a;
-        msg.uri = b;
-    }
-    size_t i = 1;
-    for (; i < lines.size(); ++i) {
-        if (lines[i].empty()) { ++i; break; }
-        auto pos = lines[i].find(':');
+    else { msg.method = a; msg.uri = b; }
+    while (std::getline(headers, line)) {
+        auto pos = line.find(':');
         if (pos == std::string::npos) continue;
-        auto key = lowerCopy(trim(lines[i].substr(0, pos)));
-        auto val = trim(lines[i].substr(pos + 1));
+        auto key = lowerCopy(trim(line.substr(0, pos)));
+        auto val = trim(line.substr(pos + 1));
         if (!msg.hdr.count(key)) msg.hdr[key] = val;
     }
-    for (; i < lines.size(); ++i) {
-        if (!msg.body.empty()) msg.body.push_back('\n');
-        msg.body += lines[i];
-    }
+    msg.body = raw.substr(separator + 4);
     auto cl = msg.hdr.find("content-length");
     if (cl != msg.hdr.end()) {
-        int n = std::atoi(cl->second.c_str());
-        if (n >= 0 && static_cast<int>(msg.body.size()) > n) msg.body.resize(static_cast<size_t>(n));
+        const auto& length = cl->second;
+        if (length.empty() || !std::all_of(length.begin(), length.end(),
+                [](unsigned char ch) { return std::isdigit(ch); })) return SipMsg{};
+        try {
+            const auto n = std::stoul(length);
+            if (n > msg.body.size()) return SipMsg{};
+            msg.body.resize(n);
+        } catch (const std::exception&) { return SipMsg{}; }
     }
     return msg;
 }
@@ -630,12 +619,27 @@ struct PbxCore::Impl {
         sendTo(ch.sipPeer, msg.str());
     }
 
+    // Media queued for one bridge must never be replayed into a later bridge.
+    void resetMedia(Channel& ch) {
+        ch.fromPeer.clear();
+        ch.inject.clear();
+        ch.rtpPartial.clear();
+    }
+
+    void detachBridge(Channel& ch) {
+        if (ch.bridgeTo > 0) {
+            if (auto* peer = find(ch.bridgeTo)) {
+                peer->bridgeTo = -1;
+                resetMedia(*peer);
+            }
+        }
+        ch.bridgeTo = -1;
+        resetMedia(ch);
+    }
+
     void closeChannel(Channel& ch, bool sendByeNow) {
         if (sendByeNow) sendBye(ch);
-        if (ch.bridgeTo > 0) {
-            if (auto* peer = find(ch.bridgeTo)) peer->bridgeTo = -1;
-            ch.bridgeTo = -1;
-        }
+        detachBridge(ch);
         if (ch.rtpSock >= 0) {
             close(ch.rtpSock);
             ch.rtpSock = -1;
@@ -736,7 +740,7 @@ int PbxCore::start(int port) {
     getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &len);
     impl->sipSock = fd;
     impl->sipPort = ntohs(bound.sin_port);
-    impl->localIp = localIpv4();
+    impl->localIp = "127.0.0.1";
     impl->running = true;
     impl->worker = std::thread([this] { impl->loop(); });
     LOGI("PBX listening on %s:%d", impl->localIp.c_str(), impl->sipPort);
@@ -808,13 +812,10 @@ int PbxCore::bridge(int a, int b) {
     std::lock_guard<std::mutex> lock(impl->mu);
     auto* ca = impl->find(a);
     auto* cb = impl->find(b);
-    if (!ca || !cb) return -1;
-    if (ca->bridgeTo > 0) {
-        if (auto* old = impl->find(ca->bridgeTo)) old->bridgeTo = -1;
-    }
-    if (cb->bridgeTo > 0) {
-        if (auto* old = impl->find(cb->bridgeTo)) old->bridgeTo = -1;
-    }
+    if (!ca || !cb || a == b) return -1;
+    if (ca->bridgeTo == b && cb->bridgeTo == a) return 0;
+    impl->detachBridge(*ca);
+    impl->detachBridge(*cb);
     ca->bridgeTo = b;
     cb->bridgeTo = a;
     return 0;
@@ -825,10 +826,7 @@ void PbxCore::unbridge(int channel) {
     std::lock_guard<std::mutex> lock(impl->mu);
     auto* ch = impl->find(channel);
     if (!ch) return;
-    if (ch->bridgeTo > 0) {
-        if (auto* peer = impl->find(ch->bridgeTo)) peer->bridgeTo = -1;
-    }
-    ch->bridgeTo = -1;
+    impl->detachBridge(*ch);
 }
 
 void PbxCore::hangup(int channel) {
@@ -850,6 +848,7 @@ int PbxCore::pushDownlink(int channel, const int16_t* pcm, int count) {
     if (ch->bridgeTo > 0) {
         if (auto* peer = impl->find(ch->bridgeTo)) {
             if (peer->kind == "sip") impl->sendRtp(*peer, pcm, count);
+            else pushSamples(ch->fromPeer, pcm, count);
         }
     }
     return count;
@@ -860,12 +859,9 @@ int PbxCore::injectUplink(int channel, const int16_t* pcm, int count) {
     std::lock_guard<std::mutex> lock(impl->mu);
     auto* ch = impl->find(channel);
     if (!ch) return -1;
-    pushSamples(ch->inject, pcm, count);
-    if (ch->bridgeTo > 0) {
-        if (auto* peer = impl->find(ch->bridgeTo)) {
-            if (peer->kind == "sip") impl->sendRtp(*peer, pcm, count);
-        }
-    }
+    // Injection addresses this channel, not its bridged partner.
+    if (ch->kind == "sip") impl->sendRtp(*ch, pcm, count);
+    else pushSamples(ch->inject, pcm, count);
     return count;
 }
 

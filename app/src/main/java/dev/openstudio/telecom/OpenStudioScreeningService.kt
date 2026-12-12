@@ -1,6 +1,5 @@
 package dev.openstudio.telecom
 
-import android.app.role.RoleManager
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
@@ -12,21 +11,24 @@ import dev.openstudio.flow.npaOf
 
 class OpenStudioScreeningService : CallScreeningService() {
     override fun onScreenCall(details: Call.Details) {
+        if (Build.VERSION.SDK_INT >= 29 && details.callDirection != Call.Details.DIRECTION_INCOMING) return
         val number = details.handle?.schemeSpecificPart ?: ""
         val name = callerName(details)
         val stir = stirOf(details)
-        val dialer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
-        } else {
-            false
-        }
-        val action = if (dialer) fastAction(number, name, stir) else ScreenAction.RING
-        CallDirector.remember(number, name, stir, action)
+        // Android delivers callbacks to the user-authorized screening role; the dialer role is not required.
+        val proposed = runCatching { fastAction(number, name, stir) }.getOrDefault(ScreenAction.RING)
+        val action = if (proposed == ScreenAction.SCREEN && !dev.openstudio.audio.AudioTransportFactory.cellularSupported) {
+            ScreenAction.RING
+        } else proposed
+        // A rejected call is handled here, never carried forward into an unrelated call.
+        CallDirector.remember(number, name, stir, ScreenAction.RING)
         val response = CallResponse.Builder()
         when (action) {
             ScreenAction.REJECT -> response.setRejectCall(true).setDisallowCall(true).setSkipNotification(false)
-            ScreenAction.RING -> response.setSilenceCall(false)
-            ScreenAction.SCREEN -> response.setSilenceCall(true).setSkipNotification(false)
+            ScreenAction.RING -> Unit
+            ScreenAction.SCREEN -> if (Build.VERSION.SDK_INT >= 29) {
+                response.setSilenceCall(true).setSkipNotification(false)
+            } else Unit
         }
         respondToCall(details, response.build())
     }

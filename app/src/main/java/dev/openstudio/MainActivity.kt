@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.openstudio.ui.CallLedgerScreen
 import dev.openstudio.ui.FlowCanvasScreen
+import dev.openstudio.ui.FrontDeskScreen
+import dev.openstudio.ui.CellularDialScreen
 import dev.openstudio.ui.OpenStudioTheme
 import dev.openstudio.ui.SettingsAndRulesScreen
 
@@ -38,12 +40,12 @@ class MainActivity : ComponentActivity() {
         permissions.launch(needed.toTypedArray())
         setContent {
             OpenStudioTheme {
-                var tab by rememberSaveable { mutableIntStateOf(0) }
+                var tab by rememberSaveable { mutableIntStateOf(if (intent?.action == Intent.ACTION_DIAL || intent?.data?.scheme == "tel") 1 else 0) }
                 Scaffold(
                     containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
                     bottomBar = {
                         NavigationBar {
-                            listOf("Flow", "Rules", "Ledger").forEachIndexed { index, label ->
+                            listOf("Desk", "Dial", "Rules", "Ledger", "Flow").forEachIndexed { index, label ->
                                 NavigationBarItem(
                                     selected = tab == index,
                                     onClick = { tab = index },
@@ -56,14 +58,16 @@ class MainActivity : ComponentActivity() {
                 ) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
                         when (tab) {
-                            0 -> FlowCanvasScreen()
-                            1 -> SettingsAndRulesScreen(
+                            0 -> FrontDeskScreen()
+                            1 -> CellularDialScreen(intent?.data?.schemeSpecificPart.orEmpty())
+                            2 -> SettingsAndRulesScreen(
                                 onCallScreening = { requestRole(RoleManager.ROLE_CALL_SCREENING) },
                                 onDialer = { requestRole(RoleManager.ROLE_DIALER) },
                                 onBattery = { requestBatteryExemption() },
                                 onShizuku = { dev.openstudio.shizuku.ShizukuBridgeManager.requestPermission() },
                             )
-                            else -> CallLedgerScreen()
+                            3 -> CallLedgerScreen()
+                            else -> FlowCanvasScreen()
                         }
                     }
                 }
@@ -71,10 +75,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        dev.openstudio.shizuku.ShizukuBridgeManager.refresh()
+    }
+
     private fun requestRole(role: String) {
         if (Build.VERSION.SDK_INT < 29) return
         val manager = getSystemService(RoleManager::class.java) ?: return
-        if (manager.isRoleHeld(role)) return
+        if (!manager.isRoleAvailable(role) || manager.isRoleHeld(role)) return
         startActivity(manager.createRequestRoleIntent(role))
     }
 

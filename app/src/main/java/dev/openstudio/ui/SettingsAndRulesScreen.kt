@@ -3,13 +3,27 @@ package dev.openstudio.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.platform.LocalContext
+import android.media.AudioManager
+import android.media.AudioDeviceInfo
+import android.os.Build
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import dev.openstudio.audio.BluetoothScoLoopbackTransport
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.openstudio.audio.HfpAtCommandEmulator
+import dev.openstudio.audio.AudioTransportFactory
 import dev.openstudio.flow.StudioRepository
 import dev.openstudio.pbx.PbxBridge
 import dev.openstudio.shizuku.ShizukuBridgeManager
@@ -29,8 +43,13 @@ fun SettingsAndRulesScreen(
     onBattery: () -> Unit = {},
     onShizuku: () -> Unit = {},
 ) {
+    val bridgeStatus by ShizukuBridgeManager.connectionStatus.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var testingRoute by remember { mutableStateOf(false) }
+    var permissionStatus by remember { mutableStateOf("") }
+    var routeStatus by remember { mutableStateOf("Bluetooth route not checked") }
     var rules by remember { mutableStateOf(StudioRepository.rules()) }
-    var hfp by remember { mutableStateOf<HfpAtCommandEmulator?>(null) }
     Column(
         Modifier
             .fillMaxSize()
@@ -39,31 +58,36 @@ fun SettingsAndRulesScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("This phone", style = MaterialTheme.typography.headlineSmall)
-        Text(ShizukuBridgeManager.status())
+        Text(bridgeStatus)
         Text(if (PbxBridge.loaded) "Local PBX port ${PbxBridge.boundPort}. Extension ${rules.handsetExtension}." else "PBX native library is not loaded in this process.")
-        Text("Audio transport: ${rules.transport}. Auto tries the Shizuku voice path, then Bluetooth SCO, then the speakerphone mixer. IVR audio uses Bluetooth while a machine is talking, then the earpiece if the caller passes.")
-        RowOfModes(rules.transport) { mode ->
-            rules = rules.copy(transport = mode)
-            StudioRepository.saveRules(rules)
-        }
-        Button(onClick = onShizuku) { Text("Bind Shizuku") }
+        Text(AudioTransportFactory.cellularUnavailableReason)
+        Button(onClick = {
+            val manager = context.getSystemService(AudioManager::class.java)
+            routeStatus = if (manager == null) "Audio service unavailable" else try {
+                val devices = if (Build.VERSION.SDK_INT >= 31) manager.availableCommunicationDevices
+                    else manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+                val bluetooth = devices.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET) }
+                if (bluetooth) "Bluetooth communication endpoint available. Cellular media bridge not verified."
+                else "No Bluetooth communication endpoint detected. Connect a headset or gateway."
+            } catch (_: SecurityException) { "Bluetooth permission required." }
+        }) { Text("Check Bluetooth route") }
+        Button(enabled = !testingRoute, onClick = {
+            testingRoute = true
+            routeStatus = "Testing headset PCM locally; a short tone will play."
+            scope.launch {
+                try {
+                    routeStatus = withContext(Dispatchers.IO) { BluetoothScoLoopbackTransport.probe(context.applicationContext) }
+                } finally { testingRoute = false }
+            }
+        }) { Text(if (testingRoute) "Testing…" else "Test Bluetooth PCM (no call)") }
+        Text(routeStatus)
+        Button(onClick = onShizuku) { Text("Connect Shizuku") }
+        OutlinedButton(onClick = { permissionStatus = ShizukuBridgeManager.permissionReport() }) { Text("Check Shizuku permissions") }
+        if (permissionStatus.isNotBlank()) Text(permissionStatus)
         Button(onClick = onCallScreening) { Text("Become call screener") }
         Button(onClick = onDialer) { Text("Become the phone app") }
         Button(onClick = onBattery) { Text("Ignore battery limits") }
-        Button(onClick = {
-            val running = hfp
-            if (running != null) {
-                running.stop()
-                hfp = null
-            } else {
-                val adapter = android.bluetooth.BluetoothAdapter.getDefaultAdapter()
-                if (adapter != null) {
-                    val next = HfpAtCommandEmulator(adapter)
-                    next.start()
-                    hfp = next
-                }
-            }
-        }) { Text(if (hfp == null) "Listen for HFP dongle" else "Stop HFP listener") }
         Field("Allow area codes", rules.allowNpas.joinToString(",")) {
             rules = rules.copy(allowNpas = splitCodes(it))
             StudioRepository.saveRules(rules)
@@ -96,7 +120,7 @@ fun SettingsAndRulesScreen(
             rules = rules.copy(llmModel = it)
             StudioRepository.saveRules(rules)
         }
-        Field("Model key, stored on this phone", rules.llmKey) {
+        Field("Model key, stored on this phone", rules.llmKey, secret = true) {
             rules = rules.copy(llmKey = it)
             StudioRepository.saveRules(rules)
         }
@@ -104,19 +128,19 @@ fun SettingsAndRulesScreen(
             rules = rules.copy(sttUrl = it)
             StudioRepository.saveRules(rules)
         }
-        Field("Speech key", rules.sttKey) {
+        Field("Speech key", rules.sttKey, secret = true) {
             rules = rules.copy(sttKey = it)
             StudioRepository.saveRules(rules)
         }
         Text("Handset setup")
         Text("1. Build this project in Android Studio and install it on the phone that has the SIM. An emulator has no cellular modem.")
-        Text("2. Turn on Wireless debugging, pair Shizuku, then tap Bind Shizuku.")
+        Text("2. Turn on Wireless debugging, pair Shizuku, then tap Connect Shizuku.")
         Text("3. Accept both role prompts: call screening and phone app. Screening alone cannot answer into the flow.")
         Text("4. Allow microphone, phone, contacts, Bluetooth, and notifications. Then exempt battery limits.")
-        Text("5. For SCO, pair a headset or a small hands-free dongle. The HFP listener answers the AT handshake so the dongle keeps the SCO channel up. Call audio is the SCO PCM device, not the RFCOMM socket.")
-        Text("6. CAPTURE_AUDIO_OUTPUT is a privileged app-op. Shizuku tries to allow it. If the OEM blocks that, leave transport on Auto so SCO is the path that still works.")
-        Text("7. A softphone on the same Wi-Fi registers to extension 1000 at this phone's address, port ${PbxBridge.boundPort}. That extension is local. The flow never forwards the caller back out over the cellular number.")
-        Text("8. The disclosure plays before a recording. Export the ledger from the Ledger tab. The SHA-256 is of the wav on this phone.")
+        Text("5. Shizuku Connected confirms authorization and the service handshake, not cellular audio support.")
+        Text("6. Cellular IVR, recording and AI answering remain unavailable until a duplex transport is verified. Normal calls continue to ring.")
+        Text("7. The PBX is available only on this device at 127.0.0.1:${PbxBridge.boundPort}; LAN exposure is disabled pending hardening.")
+
     }
 }
 
@@ -132,8 +156,11 @@ private fun RowOfModes(current: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) }, modifier = Modifier)
+private fun Field(label: String, value: String, secret: Boolean = false, onChange: (String) -> Unit) {
+    var draft by remember(label) { mutableStateOf(value) }
+    OutlinedTextField(value = draft, onValueChange = { draft = it; onChange(it) },
+        label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
 }
 
 private fun splitCodes(raw: String): List<String> {
