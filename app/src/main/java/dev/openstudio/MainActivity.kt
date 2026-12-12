@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.openstudio.ui.CallLedgerScreen
 import dev.openstudio.ui.FlowCanvasScreen
+import dev.openstudio.ui.FrontDeskScreen
 import dev.openstudio.ui.OpenStudioTheme
 import dev.openstudio.ui.SettingsAndRulesScreen
 
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
                     containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
                     bottomBar = {
                         NavigationBar {
-                            listOf("Flow", "Rules", "Ledger").forEachIndexed { index, label ->
+                            listOf("Desk", "Rules", "Ledger", "Flow").forEachIndexed { index, label ->
                                 NavigationBarItem(
                                     selected = tab == index,
                                     onClick = { tab = index },
@@ -56,14 +57,15 @@ class MainActivity : ComponentActivity() {
                 ) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
                         when (tab) {
-                            0 -> FlowCanvasScreen()
+                            0 -> FrontDeskScreen()
                             1 -> SettingsAndRulesScreen(
                                 onCallScreening = { requestRole(RoleManager.ROLE_CALL_SCREENING) },
                                 onDialer = { requestRole(RoleManager.ROLE_DIALER) },
                                 onBattery = { requestBatteryExemption() },
                                 onShizuku = { dev.openstudio.shizuku.ShizukuBridgeManager.requestPermission() },
                             )
-                            else -> CallLedgerScreen()
+                            2 -> CallLedgerScreen()
+                            else -> FlowCanvasScreen()
                         }
                     }
                 }
