@@ -9,6 +9,18 @@ import android.media.MediaRecorder
 import dev.openstudio.bridge.IAudioBridgeService
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Shizuku UserService running as shell (uid 2000).
+ *
+ * Privileged cellular audio is obtained the same way JemRec's shell daemon and
+ * ShizuCallRecorder do: open AudioRecord with AudioSource.VOICE_CALL (or
+ * VOICE_DOWNLINK). The shell package holds CAPTURE_AUDIO_OUTPUT and related
+ * permissions that ordinary apps do not. Shizuku is the existing bootstrap;
+ * no separate ADB self-pairing is required.
+ *
+ * Uplink injection uses AudioTrack with USAGE_VOICE_COMMUNICATION so greetings
+ * and PBX media can be played into the call path (answering-machine style).
+ */
 class PrivilegedAudioService : IAudioBridgeService.Stub {
     private var appContext: Context? = null
 
@@ -150,10 +162,14 @@ class PrivilegedAudioService : IAudioBridgeService.Stub {
 
     override fun lastError(): String = error
 
+    /**
+     * Prefer VOICE_CALL (both sides, JemRec / ShizuCallRecorder pattern).
+     * Fall back to VOICE_DOWNLINK then MIC. All attempted under shell privileges.
+     */
     private fun openRecord(sampleRate: Int, min: Int): AudioRecord? {
         val sources = intArrayOf(
-            MediaRecorder.AudioSource.VOICE_DOWNLINK,
-            MediaRecorder.AudioSource.VOICE_CALL,
+            MediaRecorder.AudioSource.VOICE_CALL,      // both sides; primary (JemRec)
+            MediaRecorder.AudioSource.VOICE_DOWNLINK,  // far-end only
             MediaRecorder.AudioSource.MIC,
         )
         for (source in sources) {
@@ -179,7 +195,7 @@ class PrivilegedAudioService : IAudioBridgeService.Stub {
             }
             return rec
         }
-        error = "Downlink capture was denied"
+        error = "Downlink capture was denied (VOICE_CALL / VOICE_DOWNLINK unavailable under shell)"
         return null
     }
 
