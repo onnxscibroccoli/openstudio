@@ -6,6 +6,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import dev.openstudio.audio.AudioTransport
 import dev.openstudio.audio.toPcmBytes
+import dev.openstudio.audio.toShorts
 import dev.openstudio.flow.Rules
 import dev.openstudio.pbx.PbxBridge
 import java.io.File
@@ -15,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class VoiceAgentSession(
     private val context: Context,
@@ -75,7 +78,7 @@ class VoiceAgentSession(
         while (System.currentTimeMillis() < deadline && captured.size < 16000 * 4) {
             val n = transport.readDownlinkPcm(buf)
             if (n > 1) {
-                val shorts = dev.openstudio.audio.run { buf.toShorts(n - (n % 2)) }
+                val shorts = buf.toShorts(n - (n % 2))
                 if (cellularId > 0 && PbxBridge.loaded) PbxBridge.nativePushDownlink(cellularId, shorts)
                 shorts.forEach { captured += it.toInt().toShort() }
                 val energy = shorts.maxOf { kotlin.math.abs(it.toInt()) }
@@ -98,7 +101,7 @@ class VoiceAgentSession(
     private fun transcribe(pcm: ShortArray): String? {
         val rules = dev.openstudio.flow.StudioRepository.rules()
         val wav = pcmToWav(pcm, transport.sampleRate)
-        val body = okhttp3.RequestBody.create("audio/wav".let { okhttp3.MediaType.Companion.get(it) }, wav)
+        val body = wav.toRequestBody("audio/wav".toMediaType())
         val request = okhttp3.Request.Builder()
             .url(rules.sttUrl)
             .header("Authorization", "Bearer ${rules.sttKey}")
@@ -180,36 +183,42 @@ class VoiceAgentSession(
 
         private suspend fun synthesize(context: Context, text: String): ShortArray = withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { cont ->
-            var resumed = false
-            fun finish(pcm: ShortArray) {
-                if (resumed) return
-                resumed = true
-                cont.resume(pcm)
-            }
-            val tts = TextToSpeech(context) { status ->
-                if (status != TextToSpeech.SUCCESS) {
-                    finish(ShortArray(0))
-                    return@TextToSpeech
+                var resumed = false
+                fun finish(pcm: ShortArray) {
+                    if (resumed) return
+                    resumed = true
+                    if (cont.isActive) cont.resume(pcm)
                 }
-                tts.language = Locale.US
-                val file = File(context.cacheDir, "openstudio-tts.wav")
-                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) = Unit
-                    override fun onDone(utteranceId: String?) {
-                        val pcm = readWav(file)
-                        file.delete()
-                        tts.shutdown()
-                        finish(pcm)
+                val holder = arrayOfNulls<TextToSpeech>(1)
+                val created = TextToSpeech(context.applicationContext) { status ->
+                    val tts = holder[0]
+                    if (tts == null || status != TextToSpeech.SUCCESS) {
+                        tts?.shutdown()
+                        finish(ShortArray(0))
+                        return@TextToSpeech
                     }
-                    override fun onError(utteranceId: String?) {
+                    tts.language = Locale.US
+                    val file = File(context.cacheDir, "openstudio-tts.wav")
+                    tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) = Unit
+                        override fun onDone(utteranceId: String?) {
+                            val pcm = readWav(file)
+                            file.delete()
+                            tts.shutdown()
+                            finish(pcm)
+                        }
+                        override fun onError(utteranceId: String?) {
+                            tts.shutdown()
+                            finish(ShortArray(0))
+                        }
+                    })
+                    if (tts.synthesizeToFile(text, Bundle(), file, "openstudio") == TextToSpeech.ERROR) {
                         tts.shutdown()
                         finish(ShortArray(0))
                     }
-                })
-                val params = Bundle()
-                tts.synthesizeToFile(text, params, file, "openstudio")
-            }
-            cont.invokeOnCancellation { tts.shutdown() }
+                }
+                holder[0] = created
+                cont.invokeOnCancellation { holder[0]?.shutdown() }
             }
         }
 

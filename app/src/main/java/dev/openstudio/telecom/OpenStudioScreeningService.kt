@@ -4,6 +4,7 @@ import android.app.role.RoleManager
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
+import android.telecom.Connection
 import dev.openstudio.flow.NodeKind
 import dev.openstudio.flow.StudioRepository
 import dev.openstudio.flow.nationalNumber
@@ -42,8 +43,8 @@ class OpenStudioScreeningService : CallScreeningService() {
     private fun stirOf(details: Call.Details): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "B"
         return when (details.callerNumberVerificationStatus) {
-            Call.Details.VERIFICATION_STATUS_PASSED -> "A"
-            Call.Details.VERIFICATION_STATUS_FAILED -> "C"
+            Connection.VERIFICATION_STATUS_PASSED -> "A"
+            Connection.VERIFICATION_STATUS_FAILED -> "C"
             else -> "B"
         }
     }

@@ -24,10 +24,10 @@ import dev.openstudio.shizuku.ShizukuBridgeManager
 
 @Composable
 fun SettingsAndRulesScreen(
-    onCallScreening: () -> Unit,
-    onDialer: () -> Unit,
-    onBattery: () -> Unit,
-    onShizuku: () -> Unit,
+    onCallScreening: () -> Unit = {},
+    onDialer: () -> Unit = {},
+    onBattery: () -> Unit = {},
+    onShizuku: () -> Unit = {},
 ) {
     var rules by remember { mutableStateOf(StudioRepository.rules()) }
     var hfp by remember { mutableStateOf<HfpAtCommandEmulator?>(null) }
