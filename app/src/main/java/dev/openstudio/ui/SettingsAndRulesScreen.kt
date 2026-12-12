@@ -10,6 +10,11 @@ import androidx.compose.ui.platform.LocalContext
 import android.media.AudioManager
 import android.media.AudioDeviceInfo
 import android.os.Build
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import dev.openstudio.audio.BluetoothScoLoopbackTransport
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +44,8 @@ fun SettingsAndRulesScreen(
 ) {
     val bridgeStatus by ShizukuBridgeManager.connectionStatus.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var testingRoute by remember { mutableStateOf(false) }
     var routeStatus by remember { mutableStateOf("Bluetooth route not checked") }
     var rules by remember { mutableStateOf(StudioRepository.rules()) }
     Column(
@@ -63,6 +70,15 @@ fun SettingsAndRulesScreen(
                 else "No Bluetooth communication endpoint detected. Connect a headset or gateway."
             } catch (_: SecurityException) { "Bluetooth permission required." }
         }) { Text("Check Bluetooth route") }
+        Button(enabled = !testingRoute, onClick = {
+            testingRoute = true
+            routeStatus = "Testing headset PCM locally; a short tone will play."
+            scope.launch {
+                try {
+                    routeStatus = withContext(Dispatchers.IO) { BluetoothScoLoopbackTransport.probe(context.applicationContext) }
+                } finally { testingRoute = false }
+            }
+        }) { Text(if (testingRoute) "Testing…" else "Test Bluetooth PCM (no call)") }
         Text(routeStatus)
         Button(onClick = onShizuku) { Text("Connect Shizuku") }
         Button(onClick = onCallScreening) { Text("Become call screener") }

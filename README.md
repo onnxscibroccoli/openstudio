@@ -4,7 +4,11 @@ Native Android call-screening and local PBX prototype. **Not production ready.**
 The current remediation branch fixes Shizuku connection handling and SIP message
 parsing; it does not claim verified cellular audio capture or injection. Unused experimental
 cellular capture and loopback implementations are removed from the active build;
-Shizuku UserService is handshake-only and all media requests fail closed.
+Shizuku UserService is handshake-only and cellular media requests fail closed.
+The Rules screen now includes a user-initiated Bluetooth PCM test using public
+Android communication routing APIs; no call is captured by that test.
+Call-screening rules can run under the screening role without taking over the dialer.
+The flow editor displays readable node titles and named wiring controls.
 
 ## Current capabilities
 
