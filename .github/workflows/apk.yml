@@ -1,0 +1,48 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Assemble debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Publish the APK on the v1.0.0 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="$(find app/build/outputs/apk/debug -name '*.apk' | head -1)"
+          cp "$apk" OpenStudio-debug.apk
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 OpenStudio-debug.apk --clobber
+          else
+            gh release create v1.0.0 OpenStudio-debug.apk \
+              --title "OpenStudio 1.0.0" \
+              --notes "Debug APK built by GitHub Actions. Install it on the phone that holds the SIM, then follow PROVISIONING.md."
+          fi
