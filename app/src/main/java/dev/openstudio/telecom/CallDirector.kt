@@ -29,7 +29,12 @@ object CallDirector {
     fun onCallAdded(service: OpenStudioInCallService, added: Call) {
         inCall = service
         call = added
-        when (action) {
+        val currentAction = if (added.state != Call.STATE_RINGING ||
+            (action == ScreenAction.SCREEN && !dev.openstudio.audio.AudioTransportFactory.cellularSupported)) {
+            ScreenAction.RING
+        } else action
+        action = ScreenAction.RING // Never reuse a previous decision for a later/outgoing call.
+        when (currentAction) {
             ScreenAction.REJECT -> added.reject(false, null)
             ScreenAction.RING -> {
                 service.setAudioRoute(CallAudioState.ROUTE_EARPIECE)

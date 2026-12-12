@@ -1,4 +1,4 @@
--keep class dev.openstudio.shizuku.PrivilegedAudioService { <init>(android.content.Context); }
+-keep class dev.openstudio.shizuku.PrivilegedAudioService { <init>(); <init>(android.content.Context); *; }
 -keep class dev.openstudio.bridge.IAudioBridgeService { *; }
 -keep class dev.openstudio.bridge.IAudioBridgeService$Stub { *; }
 -keepclasseswithmembernames class * { native <methods>; }

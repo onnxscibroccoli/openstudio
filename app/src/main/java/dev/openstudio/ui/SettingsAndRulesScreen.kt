@@ -10,6 +10,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.openstudio.audio.HfpAtCommandEmulator
+import dev.openstudio.audio.AudioTransportFactory
 import dev.openstudio.flow.StudioRepository
 import dev.openstudio.pbx.PbxBridge
 import dev.openstudio.shizuku.ShizukuBridgeManager
@@ -29,8 +30,8 @@ fun SettingsAndRulesScreen(
     onBattery: () -> Unit = {},
     onShizuku: () -> Unit = {},
 ) {
+    val bridgeStatus by ShizukuBridgeManager.connectionStatus.collectAsStateWithLifecycle()
     var rules by remember { mutableStateOf(StudioRepository.rules()) }
-    var hfp by remember { mutableStateOf<HfpAtCommandEmulator?>(null) }
     Column(
         Modifier
             .fillMaxSize()
@@ -39,31 +40,13 @@ fun SettingsAndRulesScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("This phone", style = MaterialTheme.typography.headlineSmall)
-        Text(ShizukuBridgeManager.status())
+        Text(bridgeStatus)
         Text(if (PbxBridge.loaded) "Local PBX port ${PbxBridge.boundPort}. Extension ${rules.handsetExtension}." else "PBX native library is not loaded in this process.")
-        Text("Audio transport: ${rules.transport}. Auto tries the Shizuku voice path, then Bluetooth SCO, then the speakerphone mixer. IVR audio uses Bluetooth while a machine is talking, then the earpiece if the caller passes.")
-        RowOfModes(rules.transport) { mode ->
-            rules = rules.copy(transport = mode)
-            StudioRepository.saveRules(rules)
-        }
-        Button(onClick = onShizuku) { Text("Bind Shizuku") }
+        Text(AudioTransportFactory.cellularUnavailableReason)
+        Button(onClick = onShizuku) { Text("Connect Shizuku") }
         Button(onClick = onCallScreening) { Text("Become call screener") }
         Button(onClick = onDialer) { Text("Become the phone app") }
         Button(onClick = onBattery) { Text("Ignore battery limits") }
-        Button(onClick = {
-            val running = hfp
-            if (running != null) {
-                running.stop()
-                hfp = null
-            } else {
-                val adapter = android.bluetooth.BluetoothAdapter.getDefaultAdapter()
-                if (adapter != null) {
-                    val next = HfpAtCommandEmulator(adapter)
-                    next.start()
-                    hfp = next
-                }
-            }
-        }) { Text(if (hfp == null) "Listen for HFP dongle" else "Stop HFP listener") }
         Field("Allow area codes", rules.allowNpas.joinToString(",")) {
             rules = rules.copy(allowNpas = splitCodes(it))
             StudioRepository.saveRules(rules)
@@ -113,10 +96,10 @@ fun SettingsAndRulesScreen(
         Text("2. Turn on Wireless debugging, pair Shizuku, then tap Bind Shizuku.")
         Text("3. Accept both role prompts: call screening and phone app. Screening alone cannot answer into the flow.")
         Text("4. Allow microphone, phone, contacts, Bluetooth, and notifications. Then exempt battery limits.")
-        Text("5. For SCO, pair a headset or a small hands-free dongle. The HFP listener answers the AT handshake so the dongle keeps the SCO channel up. Call audio is the SCO PCM device, not the RFCOMM socket.")
-        Text("6. CAPTURE_AUDIO_OUTPUT is a privileged app-op. Shizuku tries to allow it. If the OEM blocks that, leave transport on Auto so SCO is the path that still works.")
-        Text("7. A softphone on the same Wi-Fi registers to extension 1000 at this phone's address, port ${PbxBridge.boundPort}. That extension is local. The flow never forwards the caller back out over the cellular number.")
-        Text("8. The disclosure plays before a recording. Export the ledger from the Ledger tab. The SHA-256 is of the wav on this phone.")
+        Text("5. Shizuku Connected confirms authorization and the service handshake, not cellular audio support.")
+        Text("6. Cellular IVR, recording and AI answering remain unavailable until a duplex transport is verified. Normal calls continue to ring.")
+        Text("7. The PBX is available only on this device at 127.0.0.1:${PbxBridge.boundPort}; LAN exposure is disabled pending hardening.")
+
     }
 }
 

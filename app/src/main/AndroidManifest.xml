@@ -93,9 +93,14 @@
             android:exported="false"
             android:foregroundServiceType="phoneCall|microphone" />
 
-        <service
-            android:name=".shizuku.PrivilegedAudioService"
-            android:exported="false" />
+        <!-- Shizuku creates the IBinder UserService; it is not an Android Service. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

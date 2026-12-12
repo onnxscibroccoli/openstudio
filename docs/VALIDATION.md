@@ -1,0 +1,52 @@
+# Validation and release gates
+
+Baseline inspected: ebeb0cce5bb9121e8bb6d13b73931f49d4728b33 (2026-12-12).
+
+## Defects addressed
+
+- Missing ShizukuProvider registration, invalid Android Service declaration for an
+  IBinder UserService, missing destroy transaction, and swallowed connection errors.
+- Non-reactive connection UI, repeated binding and automatic permission prompts.
+- A successful bind being confused with cellular duplex capability. Removed
+  unsupported app-ops grants and hidden AudioSystem route calls; disabled automatic
+  answering into unsupported transports and silent microphone fallback.
+- CRLF SIP parsing stopped at an artificial blank line before reading headers.
+- PBX sockets exposed development credentials on all interfaces; now loopback only.
+- CI assembled an APK without tests/lint and replaced the same debug release asset.
+
+## Evidence
+
+- Native parser and channel-lifecycle tests run locally with AddressSanitizer and
+  UBSan. Leak detection is disabled only for the local ptrace-hosted environment;
+  CI uses the default sanitizer configuration.
+- BridgeConnection unit tests cover startup, permission grant/denial, permanent
+  denial, duplicate requests/binds, permission revocation, bind exception, timeout,
+  late callback, Binder death/restart, and unsupported server.
+- Android build/test/lint results must come from the candidate commit's CI run.
+- Desktop Commander device discovery succeeded, but remote commands timed out.
+  No device install, on-device permission handshake or telephone call is verified.
+
+## Production blockers
+
+1. Supported, independently verified bidirectional media architecture. Options are
+   app-owned SIP/VoIP media or a documented external telephony gateway with PCM/RTP;
+   Shizuku/SCO alone is not a cellular uplink implementation.
+2. Complete dialer UI, incoming/outgoing/multiple-call state correlation, emergency
+   call behavior, background notification behavior and Android lifecycle coverage.
+3. PBX authentication, credential provisioning/rotation, dialog and RTP validation,
+   retransmission/interoperability tests and network exposure review.
+4. Consent and recording controls enforced on every graph path, bounded streaming
+   WAV/hash generation, secure credential storage and retention/deletion controls.
+5. Real handset evidence for install/upgrade, denial/revocation, Shizuku restart,
+   process death, screen rotation, offline mode, TalkBack, long calls and audio paths.
+6. Reproducible release build, signing-key ownership, update compatibility and a
+   release candidate QA record. Do not uninstall an existing app to replace its key.
+
+## Primary documentation
+
+- https://github.com/RikkaApps/Shizuku-API (provider, Binder listeners, permissions,
+  UserService constructors, version/tag and destroy transaction)
+- https://developer.android.com/reference/android/media/AudioManager#startBluetoothSco()
+  (asynchronous routing and telephony priority; deprecated API)
+- https://developer.android.com/reference/android/Manifest.permission#CAPTURE_AUDIO_OUTPUT
+  (not for third-party applications)

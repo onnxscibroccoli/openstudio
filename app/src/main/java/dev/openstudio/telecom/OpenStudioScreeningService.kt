@@ -12,6 +12,7 @@ import dev.openstudio.flow.npaOf
 
 class OpenStudioScreeningService : CallScreeningService() {
     override fun onScreenCall(details: Call.Details) {
+        if (Build.VERSION.SDK_INT >= 29 && details.callDirection != Call.Details.DIRECTION_INCOMING) return
         val number = details.handle?.schemeSpecificPart ?: ""
         val name = callerName(details)
         val stir = stirOf(details)
@@ -20,7 +21,10 @@ class OpenStudioScreeningService : CallScreeningService() {
         } else {
             false
         }
-        val action = if (dialer) fastAction(number, name, stir) else ScreenAction.RING
+        val proposed = if (dialer) fastAction(number, name, stir) else ScreenAction.RING
+        val action = if (proposed == ScreenAction.SCREEN && !dev.openstudio.audio.AudioTransportFactory.cellularSupported) {
+            ScreenAction.RING
+        } else proposed
         CallDirector.remember(number, name, stir, action)
         val response = CallResponse.Builder()
         when (action) {

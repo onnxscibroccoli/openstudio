@@ -79,7 +79,7 @@ int bindUdp(int port) {
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port));
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
         close(fd);
         return -1;
@@ -97,45 +97,34 @@ struct SipMsg {
 
 SipMsg parseSip(const std::string& raw) {
     SipMsg msg;
-    std::string text = raw;
-    for (char& c : text) if (c == '\r') c = '\n';
-    std::vector<std::string> lines;
-    std::string cur;
-    for (char c : text) {
-        if (c == '\n') {
-            lines.push_back(cur);
-            cur.clear();
-        } else {
-            cur.push_back(c);
-        }
-    }
-    if (!cur.empty()) lines.push_back(cur);
-    if (lines.empty()) return msg;
-    std::istringstream ls(lines[0]);
+    const auto separator = raw.find("\r\n\r\n");
+    if (separator == std::string::npos) return msg;
+    std::istringstream headers(raw.substr(0, separator));
+    std::string line;
+    if (!std::getline(headers, line)) return msg;
+    std::istringstream first(line);
     std::string a, b, c;
-    ls >> a >> b >> c;
+    first >> a >> b >> c;
     if (a.rfind("SIP/", 0) == 0) msg.status = std::atoi(b.c_str());
-    else {
-        msg.method = a;
-        msg.uri = b;
-    }
-    size_t i = 1;
-    for (; i < lines.size(); ++i) {
-        if (lines[i].empty()) { ++i; break; }
-        auto pos = lines[i].find(':');
+    else { msg.method = a; msg.uri = b; }
+    while (std::getline(headers, line)) {
+        auto pos = line.find(':');
         if (pos == std::string::npos) continue;
-        auto key = lowerCopy(trim(lines[i].substr(0, pos)));
-        auto val = trim(lines[i].substr(pos + 1));
+        auto key = lowerCopy(trim(line.substr(0, pos)));
+        auto val = trim(line.substr(pos + 1));
         if (!msg.hdr.count(key)) msg.hdr[key] = val;
     }
-    for (; i < lines.size(); ++i) {
-        if (!msg.body.empty()) msg.body.push_back('\n');
-        msg.body += lines[i];
-    }
+    msg.body = raw.substr(separator + 4);
     auto cl = msg.hdr.find("content-length");
     if (cl != msg.hdr.end()) {
-        int n = std::atoi(cl->second.c_str());
-        if (n >= 0 && static_cast<int>(msg.body.size()) > n) msg.body.resize(static_cast<size_t>(n));
+        const auto& length = cl->second;
+        if (length.empty() || !std::all_of(length.begin(), length.end(),
+                [](unsigned char ch) { return std::isdigit(ch); })) return SipMsg{};
+        try {
+            const auto n = std::stoul(length);
+            if (n > msg.body.size()) return SipMsg{};
+            msg.body.resize(n);
+        } catch (const std::exception&) { return SipMsg{}; }
     }
     return msg;
 }
@@ -736,7 +725,7 @@ int PbxCore::start(int port) {
     getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &len);
     impl->sipSock = fd;
     impl->sipPort = ntohs(bound.sin_port);
-    impl->localIp = localIpv4();
+    impl->localIp = "127.0.0.1";
     impl->running = true;
     impl->worker = std::thread([this] { impl->loop(); });
     LOGI("PBX listening on %s:%d", impl->localIp.c_str(), impl->sipPort);

@@ -71,10 +71,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        dev.openstudio.shizuku.ShizukuBridgeManager.refresh()
+    }
+
     private fun requestRole(role: String) {
         if (Build.VERSION.SDK_INT < 29) return
         val manager = getSystemService(RoleManager::class.java) ?: return
-        if (manager.isRoleHeld(role)) return
+        if (!manager.isRoleAvailable(role) || manager.isRoleHeld(role)) return
         startActivity(manager.createRequestRoleIntent(role))
     }
 

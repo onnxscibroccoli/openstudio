@@ -4,101 +4,98 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.util.Log
 import dev.openstudio.bridge.IAudioBridgeService
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import rikka.shizuku.Shizuku
 
 object ShizukuBridgeManager {
-    @Volatile
-    private var remote: IAudioBridgeService? = null
+    private const val REQ = 26
+    private val main = Handler(Looper.getMainLooper())
+    private val mutableStatus = MutableStateFlow("Checking Shizuku…")
+    val connectionStatus = mutableStatus.asStateFlow()
+    @Volatile private var remote: IAudioBridgeService? = null
+    private var installed = false
+    private lateinit var args: Shizuku.UserServiceArgs
+    private val timeout = Runnable { lifecycle.timedOut() }
 
-    @Volatile
-    private var appContext: Context? = null
+    private val lifecycle: BridgeConnection = BridgeConnection(object : BridgeConnection.Backend {
+        override fun alive() = Shizuku.pingBinder()
+        override fun supported() = !Shizuku.isPreV11()
+        override fun granted() = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        override fun deniedPermanently() = Shizuku.shouldShowRequestPermissionRationale()
+        override fun requestPermission() = Shizuku.requestPermission(REQ)
+        override fun bind() {
+            main.postDelayed(timeout, 10_000)
+            Shizuku.bindUserService(args, connection)
+        }
+        override fun unbind() {
+            remote = null
+            main.removeCallbacks(timeout)
+            Shizuku.unbindUserService(args, connection, true)
+        }
+    }) { state, message ->
+        if (state != BridgeConnection.State.READY) remote = null
+        if (state != BridgeConnection.State.BINDING) main.removeCallbacks(timeout)
+        mutableStatus.value = message
+        Log.i("OpenStudioShizuku", "connection_state=$state")
+    }
 
     private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            remote = IAudioBridgeService.Stub.asInterface(binder)
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            remote = null
-        }
-    }
-
-    private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
-        if (grantResult == PackageManager.PERMISSION_GRANTED) {
-            appContext?.let { bind(it) }
-        }
-    }
-
-    fun install(context: Context) {
-        appContext = context.applicationContext
-        try {
-            Shizuku.addRequestPermissionResultListener(permissionListener)
-            Shizuku.addBinderReceivedListenerSticky { bind(context.applicationContext) }
-            Shizuku.addBinderDeadListener { remote = null }
-        } catch (_: Throwable) {
-            remote = null
-        }
-    }
-
-    fun ping(): Boolean = try {
-        Shizuku.pingBinder()
-    } catch (_: Throwable) {
-        false
-    }
-
-    fun service(): IAudioBridgeService? = remote
-
-    fun status(): String = when {
-        !ping() -> "Shizuku is not running. Pair Wireless debugging, then start Shizuku."
-        remote == null -> "Shizuku is up. The audio bridge is not bound yet."
-        else -> "Shizuku bridge is bound."
-    }
-
-    fun requestPermission() {
-        try {
-            if (ping() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                Shizuku.requestPermission(REQ)
-            } else if (ping()) {
-                appContext?.let { bind(it) }
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) = onMain {
+            try {
+                val service = IAudioBridgeService.Stub.asInterface(binder)
+                if (service == null || binder?.pingBinder() != true) {
+                    lifecycle.fail("Shizuku returned an unavailable service. Tap Connect Shizuku to retry.")
+                } else {
+                    val uid = service.serviceUid()
+                    lifecycle.connected(uid)
+                    if (lifecycle.state == BridgeConnection.State.READY) remote = service
+                }
+            } catch (e: Exception) {
+                lifecycle.fail("Shizuku handshake failed (${e.javaClass.simpleName}). Tap Connect Shizuku to retry.")
             }
-        } catch (_: Throwable) {
         }
+        override fun onServiceDisconnected(name: ComponentName?) = onMain { lifecycle.disconnected() }
     }
-
-    fun allowCapture() {
-        val context = appContext ?: return
-        try {
-            remote?.allowCapture(context.packageName)
-        } catch (_: Throwable) {
-        }
+    private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, result ->
+        if (code == REQ) onMain { lifecycle.permissionResult(result == PackageManager.PERMISSION_GRANTED) }
     }
+    private val receivedListener = Shizuku.OnBinderReceivedListener { onMain { lifecycle.refresh() } }
+    private val deadListener = Shizuku.OnBinderDeadListener { onMain { lifecycle.binderDied() } }
 
-    fun forceSco(enable: Boolean) {
-        try {
-            remote?.forceCommunicationRoute(if (enable) PrivilegedAudioService.FORCE_BT_SCO else PrivilegedAudioService.FORCE_NONE)
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun bind(context: Context) {
-        try {
-            if (!Shizuku.pingBinder()) return
-            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                Shizuku.requestPermission(REQ)
-                return
-            }
-            val args = Shizuku.UserServiceArgs(ComponentName(context, PrivilegedAudioService::class.java))
+    fun install(context: Context) = onMain {
+        if (!installed) {
+            args = Shizuku.UserServiceArgs(ComponentName(context.applicationContext, PrivilegedAudioService::class.java))
+                .tag("openstudio-audio-bridge")
                 .daemon(false)
                 .processNameSuffix("bridge")
                 .debuggable(false)
-                .version(1)
-            Shizuku.bindUserService(args, connection)
-        } catch (_: Throwable) {
-            remote = null
+                .version(2)
+            Shizuku.addRequestPermissionResultListener(permissionListener)
+            Shizuku.addBinderDeadListener(deadListener)
+            installed = true
+            Shizuku.addBinderReceivedListenerSticky(receivedListener)
         }
+        lifecycle.refresh()
     }
 
-    private const val REQ = 26
+    fun refresh() = onMain { if (installed) lifecycle.refresh() }
+    fun requestPermission() = onMain { if (installed) lifecycle.requestPermission() }
+    fun status(): String = connectionStatus.value
+    fun ping(): Boolean = Shizuku.pingBinder()
+    fun service(): IAudioBridgeService? = remote?.takeIf { it.asBinder().isBinderAlive }
+
+    // Retained for source compatibility. App-ops cannot grant signature permissions.
+    fun allowCapture() = Unit
+    // Route selection belongs to AudioManager/InCallService, not hidden AudioSystem calls.
+    fun forceSco(enable: Boolean) = Unit
+
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post { block() }
+    }
 }

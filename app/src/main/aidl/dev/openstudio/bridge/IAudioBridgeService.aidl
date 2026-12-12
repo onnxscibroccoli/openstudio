@@ -8,4 +8,6 @@ interface IAudioBridgeService {
     int forceCommunicationRoute(int forceUse);
     int allowCapture(String packageName);
     String lastError();
+    int serviceUid();
+    void destroy() = 16777114;
 }

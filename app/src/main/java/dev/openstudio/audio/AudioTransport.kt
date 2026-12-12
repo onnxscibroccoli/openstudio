@@ -20,23 +20,13 @@ interface AudioTransport {
 }
 
 object AudioTransportFactory {
+    const val cellularSupported = false
+    const val cellularUnavailableReason = "Cellular audio bridge unavailable: no verified modem uplink transport. Calls stay with the phone app."
+
     fun open(context: Context, mode: TransportMode, sampleRate: Int = 8000): AudioTransport {
-        val candidates = when (mode) {
-            TransportMode.SHIZUKU -> listOf(ShizukuHalTransport(sampleRate), AcousticLoopbackTransport(sampleRate))
-            TransportMode.SCO -> listOf(BluetoothScoLoopbackTransport(context, sampleRate), AcousticLoopbackTransport(sampleRate))
-            TransportMode.AUTO -> listOf(
-                ShizukuHalTransport(sampleRate),
-                BluetoothScoLoopbackTransport(context, sampleRate),
-                AcousticLoopbackTransport(sampleRate),
-            )
-        }
-        for (transport in candidates) {
-            if (transport.startBidirectionalStream()) return transport
-            transport.stopStream()
-        }
-        val fallback = AcousticLoopbackTransport(sampleRate)
-        fallback.startBidirectionalStream()
-        return fallback
+        // Neither a headset microphone nor AudioTrack proves cellular duplex capability.
+        // Add a verified transport before allowing the screening engine to answer calls.
+        throw IllegalStateException(cellularUnavailableReason)
     }
 }
 
