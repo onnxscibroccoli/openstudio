@@ -1,5 +1,6 @@
 package dev.openstudio.shizuku
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -23,6 +24,7 @@ class PrivilegedAudioService : IAudioBridgeService.Stub {
 
     override fun serviceUid(): Int = Process.myUid()
 
+    @SuppressLint("MissingPermission") // Runs under Shizuku shell UID which already holds the audio permissions
     override fun openStreams(sampleRate: Int, downlink: Boolean, uplink: Boolean): Int {
         closeStreams()
         this.sampleRate = sampleRate
@@ -47,6 +49,8 @@ class PrivilegedAudioService : IAudioBridgeService.Stub {
                     } else {
                         ar.release()
                     }
+                } catch (e: SecurityException) {
+                    error = "Source $src permission denied under shell: ${e.message}"
                 } catch (e: Exception) {
                     error = "Source $src failed: ${e.message}"
                 }
