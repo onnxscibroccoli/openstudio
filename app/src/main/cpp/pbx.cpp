@@ -619,12 +619,27 @@ struct PbxCore::Impl {
         sendTo(ch.sipPeer, msg.str());
     }
 
+    // Media queued for one bridge must never be replayed into a later bridge.
+    void resetMedia(Channel& ch) {
+        ch.fromPeer.clear();
+        ch.inject.clear();
+        ch.rtpPartial.clear();
+    }
+
+    void detachBridge(Channel& ch) {
+        if (ch.bridgeTo > 0) {
+            if (auto* peer = find(ch.bridgeTo)) {
+                peer->bridgeTo = -1;
+                resetMedia(*peer);
+            }
+        }
+        ch.bridgeTo = -1;
+        resetMedia(ch);
+    }
+
     void closeChannel(Channel& ch, bool sendByeNow) {
         if (sendByeNow) sendBye(ch);
-        if (ch.bridgeTo > 0) {
-            if (auto* peer = find(ch.bridgeTo)) peer->bridgeTo = -1;
-            ch.bridgeTo = -1;
-        }
+        detachBridge(ch);
         if (ch.rtpSock >= 0) {
             close(ch.rtpSock);
             ch.rtpSock = -1;
@@ -797,13 +812,10 @@ int PbxCore::bridge(int a, int b) {
     std::lock_guard<std::mutex> lock(impl->mu);
     auto* ca = impl->find(a);
     auto* cb = impl->find(b);
-    if (!ca || !cb) return -1;
-    if (ca->bridgeTo > 0) {
-        if (auto* old = impl->find(ca->bridgeTo)) old->bridgeTo = -1;
-    }
-    if (cb->bridgeTo > 0) {
-        if (auto* old = impl->find(cb->bridgeTo)) old->bridgeTo = -1;
-    }
+    if (!ca || !cb || a == b) return -1;
+    if (ca->bridgeTo == b && cb->bridgeTo == a) return 0;
+    impl->detachBridge(*ca);
+    impl->detachBridge(*cb);
     ca->bridgeTo = b;
     cb->bridgeTo = a;
     return 0;
@@ -814,10 +826,7 @@ void PbxCore::unbridge(int channel) {
     std::lock_guard<std::mutex> lock(impl->mu);
     auto* ch = impl->find(channel);
     if (!ch) return;
-    if (ch->bridgeTo > 0) {
-        if (auto* peer = impl->find(ch->bridgeTo)) peer->bridgeTo = -1;
-    }
-    ch->bridgeTo = -1;
+    impl->detachBridge(*ch);
 }
 
 void PbxCore::hangup(int channel) {
@@ -839,6 +848,7 @@ int PbxCore::pushDownlink(int channel, const int16_t* pcm, int count) {
     if (ch->bridgeTo > 0) {
         if (auto* peer = impl->find(ch->bridgeTo)) {
             if (peer->kind == "sip") impl->sendRtp(*peer, pcm, count);
+            else pushSamples(ch->fromPeer, pcm, count);
         }
     }
     return count;
@@ -849,12 +859,9 @@ int PbxCore::injectUplink(int channel, const int16_t* pcm, int count) {
     std::lock_guard<std::mutex> lock(impl->mu);
     auto* ch = impl->find(channel);
     if (!ch) return -1;
-    pushSamples(ch->inject, pcm, count);
-    if (ch->bridgeTo > 0) {
-        if (auto* peer = impl->find(ch->bridgeTo)) {
-            if (peer->kind == "sip") impl->sendRtp(*peer, pcm, count);
-        }
-    }
+    // Injection addresses this channel, not its bridged partner.
+    if (ch->kind == "sip") impl->sendRtp(*ch, pcm, count);
+    else pushSamples(ch->inject, pcm, count);
     return count;
 }
 

@@ -28,8 +28,37 @@ int main() {
     int16_t out[4]{};
     assert(core.pullUplink(a, out, 4) == 4);
     assert(out[1] == 100 && out[2] == -100);
+    // Distinct vectors prove that two application-owned PCM legs exchange
+    // samples in both directions, with no reflection into the originating leg.
+    int16_t reverse[] = {400, -500, 600, -700};
+    assert(core.bridge(a, a) == -1);
+    assert(core.pushDownlink(a, pcm, 4) == 4);
+    assert(core.pushDownlink(b, reverse, 4) == 4);
+    assert(core.pullUplink(a, out, 4) == 4);
+    for (int i = 0; i < 4; ++i) assert(out[i] == reverse[i]);
+    assert(core.pullUplink(b, out, 4) == 4);
+    for (int i = 0; i < 4; ++i) assert(out[i] == pcm[i]);
+    assert(core.pullUplink(a, out, 4) == 0);
+    assert(core.pullUplink(b, out, 4) == 0);
+    assert(core.injectUplink(a, pcm, 4) == 4);
+    assert(core.pullUplink(b, out, 4) == 0);
+    assert(core.pullUplink(a, out, 4) == 4);
+    assert(core.pushDownlink(a, pcm, 4) == 4);
+    assert(core.pushDownlink(b, reverse, 4) == 4);
+    core.unbridge(a);
+    assert(core.bridge(a, b) == 0);
+    assert(core.pullUplink(a, out, 4) == 0);
+    assert(core.pullUplink(b, out, 4) == 0);
+    assert(core.pushDownlink(b, reverse, 4) == 4);
+    core.hangup(b);
+    assert(core.pullUplink(a, out, 4) == 0);
+    int c = core.openCellular("test-c");
+    assert(c > 0);
+    assert(core.bridge(a, c) == 0);
+    assert(core.pullUplink(c, out, 4) == 0);
+    core.hangup(c);
     core.hangup(a);
     core.hangup(b);
     core.stop();
-    std::cout << "PBX parser and channel lifecycle tests passed\n";
+    std::cout << "PBX parser, channel lifecycle and application-owned duplex PCM tests passed\n";
 }

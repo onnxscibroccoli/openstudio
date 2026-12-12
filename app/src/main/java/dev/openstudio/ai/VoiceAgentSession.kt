@@ -36,7 +36,6 @@ class VoiceAgentSession(
             val n = minOf(320, rated.size - offset)
             val slice = rated.copyOfRange(offset, offset + n)
             transport.writeUplinkPcm(slice.toPcmBytes())
-            if (cellularId > 0 && PbxBridge.loaded) PbxBridge.nativeInjectUplink(cellularId, slice)
             offset += n
             delay(15)
         }

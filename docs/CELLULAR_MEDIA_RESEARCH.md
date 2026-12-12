@@ -58,3 +58,19 @@ kspDebugUnitTestKotlin because Maven Central returned HTTP 429 fetching JUnit
 4.13.2, not because of source compilation. Failed jobs were retriggered.
 The workflow now allows a bounded retry for the observed 429 condition only.
 Actual lint, compiler or test failures remain fatal.
+
+## JemRec comparison
+
+JemRec is Apache-2.0, with separate notices for vendored dependencies.
+Reviewed its README, architecture documentation, and published explanation.
+The project reports a greeting and local recording on an S23, Honor and
+Redmi Note 10T; the A14 is not established. Its answering machine uses
+device-dependent privileged system audio paths, not same-handset HFP.
+A recorded greeting followed by a voicemail is not proof of simultaneous
+independent RX/TX PCM, nor an externally supported PBX media interface.
+No upstream code, self-ADB provisioning, hidden routing or protected call
+capture implementation was imported.
+
+OpenStudio's PBX now has tested application-owned duplex PCM bridging,
+directional prompt injection, and media queue reset on bridge changes.
+Those are transport-independent core fixes; they do not validate modem audio.
