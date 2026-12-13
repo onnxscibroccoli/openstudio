@@ -2,8 +2,12 @@ package dev.openstudio.telecom
 
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.telecom.Call
 import android.telecom.CallAudioState
+import dev.openstudio.audio.AudioTransportFactory
+import dev.openstudio.frontdesk.DeskConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 
 data class LiveCall(
@@ -21,6 +25,9 @@ object CallDirector {
     val live = MutableStateFlow<LiveCall?>(null)
     val phase = MutableStateFlow("idle")
 
+    private val main = Handler(Looper.getMainLooper())
+    private var ringTimeout: Runnable? = null
+
     fun remember(number: String, name: String?, stir: String, action: ScreenAction) {
         this.action = action
         live.value = LiveCall(number, name, stir)
@@ -32,6 +39,7 @@ object CallDirector {
     }
 
     fun onCallAdded(service: OpenStudioInCallService, added: Call) {
+        cancelRingTimeout()
         inCall = service
         call = added
         val number = added.details?.handle?.schemeSpecificPart ?: ""
@@ -42,7 +50,7 @@ object CallDirector {
             return
         }
         val currentAction = if (added.state != Call.STATE_RINGING ||
-            (action == ScreenAction.SCREEN && !dev.openstudio.audio.AudioTransportFactory.cellularSupported)) {
+            (action == ScreenAction.SCREEN && !AudioTransportFactory.cellularSupported)) {
             ScreenAction.RING
         } else action
         action = ScreenAction.RING // Never reuse a previous decision for a later/outgoing call.
@@ -51,19 +59,42 @@ object CallDirector {
             ScreenAction.RING -> {
                 service.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
                 phase.value = "ringing"
+                scheduleReceptionistTimeout(added)
             }
-            ScreenAction.SCREEN -> {
-                added.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
-                routeMachine()
-                phase.value = "screening"
-                val intent = Intent(service, CallSessionService::class.java)
-                if (Build.VERSION.SDK_INT >= 26) service.startForegroundService(intent) else service.startService(intent)
+            ScreenAction.SCREEN -> answerIntoReceptionist(service, added)
+        }
+    }
+
+    private fun scheduleReceptionistTimeout(added: Call) {
+        val config = DeskConfig()
+        val timeoutMs = config.ringSeconds * 1000L
+        val task = Runnable {
+            if (call === added && added.state == Call.STATE_RINGING && AudioTransportFactory.cellularSupported) {
+                answerIntoReceptionist(inCall, added)
             }
         }
+        ringTimeout = task
+        main.postDelayed(task, timeoutMs)
+    }
+
+    private fun answerIntoReceptionist(service: OpenStudioInCallService?, added: Call) {
+        cancelRingTimeout()
+        added.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
+        routeMachine()
+        phase.value = "screening"
+        val ctx = service ?: return
+        val intent = Intent(ctx, CallSessionService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent) else ctx.startService(intent)
+    }
+
+    private fun cancelRingTimeout() {
+        ringTimeout?.let { main.removeCallbacks(it) }
+        ringTimeout = null
     }
 
     fun onCallRemoved(removed: Call) {
         if (call == removed) {
+            cancelRingTimeout()
             call = null
             phase.value = "idle"
         }
