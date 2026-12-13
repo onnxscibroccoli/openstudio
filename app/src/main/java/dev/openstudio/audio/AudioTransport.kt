@@ -1,6 +1,7 @@
 package dev.openstudio.audio
 
 import android.content.Context
+import dev.openstudio.shizuku.ShizukuBridgeManager
 
 enum class TransportMode { AUTO, SHIZUKU, SCO }
 
@@ -14,13 +15,21 @@ interface AudioTransport {
 }
 
 object AudioTransportFactory {
-    const val cellularSupported = false
-    const val cellularUnavailableReason = "Cellular audio bridge unavailable: no verified modem uplink transport. Calls stay with the phone app."
+    /** True only when the privileged Shizuku audio bridge is connected and usable. */
+    val cellularSupported: Boolean
+        get() = ShizukuBridgeManager.service() != null
+
+    const val cellularUnavailableReason =
+        "Cellular audio bridge unavailable: Shizuku privileged service not connected. Calls stay with the phone app."
 
     fun open(context: Context, mode: TransportMode, sampleRate: Int = 8000): AudioTransport {
-        // Neither a headset microphone nor AudioTrack proves cellular duplex capability.
-        // Add a verified transport before allowing the screening engine to answer calls.
-        throw IllegalStateException(cellularUnavailableReason)
+        val service = ShizukuBridgeManager.service()
+            ?: throw IllegalStateException(cellularUnavailableReason)
+        val transport = ShizukuAudioTransport(sampleRate, service)
+        if (!transport.startBidirectionalStream()) {
+            throw IllegalStateException("Privileged audio streams failed to open: ${service.lastError()}")
+        }
+        return transport
     }
 }
 
