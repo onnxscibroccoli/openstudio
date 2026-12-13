@@ -47,3 +47,19 @@ revocation, Binder death, process death, concurrent calls and TalkBack.
 The SystemApi getCallUplinkInjectionAudioTrack is not a public SDK method and
 requires CALL_AUDIO_INTERCEPTION. This candidate uses documented public routing
 APIs and does not claim reflection can manufacture that permission.
+
+## Verified build record
+
+- Source commit: `2c9153974b97f4f660af0abdf03b1e1a463ee9b2`.
+- GitHub Actions: https://github.com/onnxscibroccoli/openstudio/actions/runs/49059124443
+- 28 JUnit tests, zero failures/errors/skips. Native PBX and DTMF sanitizer tests passed.
+- Lint: zero errors/fatal issues, 21 warnings (including SDK/dependency updates,
+  compatibility and static-context warnings). These were not suppressed for release.
+- Both debug variants assembled. Android aapt verified `dev.openstudio.candidate`,
+  versionCode 2, versionName 1.1.0-rc1. apksigner verified both signatures.
+- Downloaded candidate SHA-256 independently matched the published digest:
+  `67a9f4910fd218a60770813bd1f9c0eedfb82a177bc8b2b0275882c532d3de89`.
+- Immutable release: https://github.com/onnxscibroccoli/openstudio/releases/tag/candidate-2c9153974b97
+- Test reports: artifact `verification-2c9153974b97f4f660af0abdf03b1e1a463ee9b2`.
+- No installation or far-end handset test is asserted. This documentation update
+  does not change the APK source or invalidate the build record above.
