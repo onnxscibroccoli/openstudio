@@ -22,8 +22,14 @@ Candidate updates on fix/shizuku-lifecycle as of 2026-12-13.
 - PrivilegedAudioService uplink now prefers the JemRec-style in-call music path
   (USAGE_MEDIA + CONTENT_TYPE_MUSIC) that audio policy mixes into the modem uplink
   on many Qualcomm devices, with USAGE_VOICE_COMMUNICATION as last-resort fallback.
-  lastError() reports the exact path opened. Official Android 13+ getCallUplinkInjectionAudioTrack
-  remains a future reflection enhancement. Far-end reach is still unverified on hardware.
+  lastError() reports the exact path opened.
+- ShizukuAudioTransport + AudioTransportFactory now open the privileged streams when
+  the bridge is connected. cellularSupported is true only while the service is ready.
+- Spam area codes (DeskConfig.screenAreaCodes) are silenced and auto-answered into
+  the receptionist immediately. All other non-emergency calls ring normally for 25 s;
+  if unanswered and the bridge is ready, CallDirector auto-answers into the virtual
+  receptionist (press 1 personal / 2 business / 3 other / silence → spam loop).
+- FrontDesk default names and prompts aligned with the requested script.
 
 ## Evidence
 
@@ -33,7 +39,8 @@ Candidate updates on fix/shizuku-lifecycle as of 2026-12-13.
 - BridgeConnection unit tests cover startup, permission grant/denial, permanent
   denial, duplicate requests/binds, permission revocation, bind exception, timeout,
   late callback, Binder death/restart, and unsupported server.
-- Android build/test/lint results must come from the candidate commit's CI run.
+- Android build/test/lint results must come from the candidate commit's CI run
+  (workflow ".github/workflows/apk.yml" uploads OpenStudio-debug-<sha>.apk).
 - Desktop Commander reconnected on 2026-12-12. The existing handset package
   and Shizuku package are installed; Termux rish responds as UID 2000.
   Termux adb has a libc++ symbol mismatch. No new candidate install or
@@ -44,10 +51,9 @@ Candidate updates on fix/shizuku-lifecycle as of 2026-12-13.
 
 ## Production blockers
 
-1. Supported, independently verified bidirectional media architecture. Options are
-   app-owned SIP/VoIP media or a documented external telephony gateway with PCM/RTP;
-   Shizuku/SCO alone is not a cellular uplink implementation. In-call music injection
-   is now present but requires handset confirmation that the far end hears the PCM.
+1. Supported, independently verified bidirectional media architecture. In-call music
+   injection and the Shizuku transport are now implemented, but far-end reach still
+   requires handset confirmation that the caller hears the injected PCM.
 2. Complete dialer UI, incoming/outgoing/multiple-call state correlation, emergency
    call behavior, background notification behavior and Android lifecycle coverage.
 3. PBX authentication, credential provisioning/rotation, dialog and RTP validation,
