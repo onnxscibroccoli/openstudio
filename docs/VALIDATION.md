@@ -1,7 +1,7 @@
 # Validation and release gates
 
 Baseline inspected: ebeb0cce5bb9121e8bb6d13b73931f49d4728b33 (2026-12-12).
-Candidate updates on fix/shizuku-lifecycle as of 2026-12-12.
+Candidate updates on fix/shizuku-lifecycle as of 2026-12-13.
 
 ## Defects addressed
 
@@ -19,6 +19,11 @@ Candidate updates on fix/shizuku-lifecycle as of 2026-12-12.
 - Explicit emergency number (911/112) bypass in screening and CallDirector so
   emergency calls always ring through and are never rejected or auto-answered
   into an unverified transport.
+- PrivilegedAudioService uplink now prefers the JemRec-style in-call music path
+  (USAGE_MEDIA + CONTENT_TYPE_MUSIC) that audio policy mixes into the modem uplink
+  on many Qualcomm devices, with USAGE_VOICE_COMMUNICATION as last-resort fallback.
+  lastError() reports the exact path opened. Official Android 13+ getCallUplinkInjectionAudioTrack
+  remains a future reflection enhancement. Far-end reach is still unverified on hardware.
 
 ## Evidence
 
@@ -41,7 +46,8 @@ Candidate updates on fix/shizuku-lifecycle as of 2026-12-12.
 
 1. Supported, independently verified bidirectional media architecture. Options are
    app-owned SIP/VoIP media or a documented external telephony gateway with PCM/RTP;
-   Shizuku/SCO alone is not a cellular uplink implementation.
+   Shizuku/SCO alone is not a cellular uplink implementation. In-call music injection
+   is now present but requires handset confirmation that the far end hears the PCM.
 2. Complete dialer UI, incoming/outgoing/multiple-call state correlation, emergency
    call behavior, background notification behavior and Android lifecycle coverage.
 3. PBX authentication, credential provisioning/rotation, dialog and RTP validation,
@@ -61,3 +67,4 @@ Candidate updates on fix/shizuku-lifecycle as of 2026-12-12.
   (asynchronous routing and telephony priority; deprecated API)
 - https://developer.android.com/reference/android/Manifest.permission#CAPTURE_AUDIO_OUTPUT
   (not for third-party applications)
+- JemRec ARCHITECTURE.md (in-call music greeting injection path used as reference)
