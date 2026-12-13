@@ -61,3 +61,11 @@ CI uploads the APK and reports per commit. See [validation](docs/VALIDATION.md) 
 [configuration](docs/FRONT_DESK.md). The CI candidate key is cached for later builds; it is not an owned production
 release key. Unverified OEM media behavior remains a release limitation. Repository-backed source is synchronized through Git;
 no Google Drive mirror is asserted by this build.
+
+### Guided handset setup (1.1.0-rc2)
+Open **Set up OpenStudio** from any tab. The wizard checks the actual default
+phone role, screening role, core permissions and Shizuku state, and offers the
+next missing step. Approve each system prompt; returning refreshes status.
+Battery exemption is optional. Setup does not activate automatic answering or
+certify cellular audio. To revert, select your previous phone app in Android
+default app settings.

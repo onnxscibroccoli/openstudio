@@ -63,3 +63,10 @@ APIs and does not claim reflection can manufacture that permission.
 - Test reports: artifact `verification-2c9153974b97f4f660af0abdf03b1e1a463ee9b2`.
 - No installation or far-end handset test is asserted. This documentation update
   does not change the APK source or invalidate the build record above.
+
+## RC2 onboarding change
+RC1 device intent queries showed Samsung Dialer resolving bare ACTION_DIAL,
+while both OpenStudio packages resolved only ACTION_DIAL with a tel URI. RC2
+adds a separate bare ACTION_DIAL filter, result-aware role requests, guided
+setup and permission status. Verify both intent forms and Android's actual
+role-holder after user approval; setup completion is not a live media pass.

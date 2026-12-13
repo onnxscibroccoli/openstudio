@@ -15,7 +15,7 @@ class OpenStudioInCallService : InCallService() {
         super.onCallAdded(call)
         call.registerCallback(callback)
         CallDirector.onCallAdded(this, call)
-        startActivity(Intent(this, dev.openstudio.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(Intent(this, dev.openstudio.MainActivity::class.java).setAction("dev.openstudio.SHOW_CALL").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     override fun onCallRemoved(call: Call) {
