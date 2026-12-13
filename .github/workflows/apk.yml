@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: verify-${{ github.ref }}
@@ -64,3 +64,17 @@ jobs:
           name: OpenStudio-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Publish APK to latest-debug release
+        if: success() && github.ref == 'refs/heads/fix/shizuku-lifecycle'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="$(find app/build/outputs/apk/debug -name '*.apk' | head -1)"
+          cp "$apk" OpenStudio-debug.apk
+          if gh release view latest-debug >/dev/null 2>&1; then
+            gh release upload latest-debug OpenStudio-debug.apk --clobber
+          else
+            gh release create latest-debug OpenStudio-debug.apk \
+              --title "OpenStudio latest debug" \
+              --notes "Debug APK from fix/shizuku-lifecycle. Includes full receptionist flow, in-call music uplink injection, spam area-code screening, and 25s unanswered timeout. Install on the SIM handset and follow PROVISIONING.md. Far-end audio still requires handset verification."
+          fi
