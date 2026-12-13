@@ -1,49 +1,61 @@
 # OpenStudio
 
-Native Android call-screening and local PBX prototype. **Not production ready.**
-The current remediation branch fixes Shizuku connection handling and SIP message
-parsing; it does not claim verified cellular audio capture or injection. Unused experimental
-cellular capture and loopback implementations are removed from the active build;
-Shizuku UserService is handshake-only and cellular media requests fail closed.
-The Rules screen now includes a user-initiated Bluetooth PCM test using public
-Android communication routing APIs; no call is captured by that test.
-Call-screening rules can run under the screening role without taking over the dialer.
-The flow editor displays readable node titles and named wiring controls.
+Android receptionist and local PBX candidate, version 1.1.0-rc1. **Handset media is
+unverified; this is not a production-certified release.**
 
-## Current capabilities
+The live receptionist now uses the saved Desk profile: ordinary incoming calls
+ring for 25 seconds, configured area codes go to bounded screening, and callers
+can select 1 (Ian Cossette), 2 (Friguls Gutter Cleaning, priority), or 3 (other).
+Selections lead to local message boxes. The caller must press 9 to consent before
+any audio is saved; pound ends the message, otherwise recording stops at 60 seconds.
+No-input callers get a bounded screening menu and a review entry, never an automatic
+block. A reviewed caller can be blocked from the Ledger. The Flow editor and native
+PBX remain available, but arbitrary flow graphs are not run by the live receptionist.
 
-- Shizuku authorization and Binder UserService handshake, with live status,
-  permission denial, connection timeout, service death and restart handling.
-- Call-screening rules. Audio-dependent actions fall back to normal ringing.
-- Local SIP/PBX engine bound only to `127.0.0.1`, with parser and channel tests.
-- Flow editor and ledger UI. End-to-end cellular IVR, AI answering, call recording,
-  Bluetooth loopback and cellular-to-SIP bridging are **unavailable** until a
-  supported duplex transport is implemented and verified on hardware.
+## One complete handset test
 
-`AudioTrack` voice playback is not cellular uplink injection; a Bluetooth headset
-microphone is not proof of cellular downlink capture. Shizuku authorization does
-not grant the application signature permissions or remove modem restrictions.
+1. Install the candidate APK without uninstalling an existing installation. A
+   signing mismatch requires a compatible signing key; uninstalling loses data.
+2. In Rules, grant the Phone and Call screening roles and connect Shizuku 13+.
+   Install an offline English Android TTS voice. Allow notifications.
+3. In Desk, enable receptionist and handset test mode. From a second phone, call
+   the handset, leave it ringing for 25 seconds, hear the menu, press 2, then 9,
+   leave a message, press pound. Inspect the Ledger and replay the message.
+4. Repeat for 1, 3, a configured screened area code, no selection, no consent,
+   manual answer, human takeover and caller hangup. Export the Ledger JSON.
+5. Only after confirming caller audibility and keypad detection, check the
+   firmware-specific confirmation and disable test mode. Disable the receptionist
+   if either audio direction fails. A bridge connection alone is never verification.
 
-## Build and verification
+The phone keeps one cellular call open throughout. Take over restores the handset
+microphone; a failed media session restores human control. Additional simultaneous
+calls pause automation. Normal outgoing calls are never auto-answered or recorded.
 
-Use JDK 17, Gradle 8.9, Android SDK 35, NDK 27.2.12479018 and CMake 3.22.1.
-Open the repository root in Android Studio, or run:
+## Audio implementation
+
+Shizuku hosts a permission-checked AudioRecord and AudioTrack. Capture requests
+VOICE_DOWNLINK / VOICE_CALL, never substitutes MIC. Uplink requests a public
+TYPE_TELEPHONY output using setPreferredDevice and USAGE_MEDIA. No telephony output,
+permission denial, or missing duplex stream fails the session. This follows the
+routing principle documented in JemRec, without importing its daemon or hidden API
+reflection. Some firmware will reject this route; neither track creation nor PCM
+write success proves the far end heard it. No synthetic Bluetooth headset is claimed.
+
+Prompts use offline TTS, the WAV's actual sample rate, bounded nonblocking writes,
+and explicit errors. Continuous PCM reading supplies DTMF during prompts. Streams,
+timers, microphone state and TTS resources are cleaned up on exit. Structured
+session events and failures are saved in the local Ledger even when interrupted.
+
+## Build
+
+JDK 17, Gradle 8.9, SDK 35, NDK 27.2.12479018, CMake 3.22.1:
 
 ```sh
 gradle testDebugUnitTest lintDebug assembleDebug
 bash tests/native/run.sh
 ```
 
-CI uploads an APK artifact identified by its commit only after verification passes.
-It does not overwrite the `v1.0.0` release with untested debug builds. Existing
-release APKs predate these fixes. Debug APKs are development candidates, not signed
-production releases.
-
-See [PROVISIONING.md](PROVISIONING.md) for handset setup and
-[docs/VALIDATION.md](docs/VALIDATION.md) for remaining release gates.
-
-See [local front desk configuration](docs/FRONT_DESK.md) for the offline menu preview and JSON schema.
-
-The Dial tab requests ordinary SIM calls through Android Telecom and offers a Bluetooth enable dialog. Live inbound cellular media remains unverified.
-
-See [cellular media feasibility evidence](docs/CELLULAR_MEDIA_RESEARCH.md) for device permissions, research and live release gates.
+CI uploads the APK and reports per commit. See [validation](docs/VALIDATION.md) and
+[configuration](docs/FRONT_DESK.md). Debug signing and unverified OEM media behavior
+remain release limitations. Repository-backed source is synchronized through Git;
+no Google Drive mirror is asserted by this build.

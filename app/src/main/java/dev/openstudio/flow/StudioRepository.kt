@@ -10,6 +10,7 @@ object StudioRepository {
 
     fun init(context: Context) {
         prefsName = context.packageName
+        dev.openstudio.frontdesk.DeskSettings.init(context)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply()
         app = context.applicationContext
     }

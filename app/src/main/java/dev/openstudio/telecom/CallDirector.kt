@@ -1,116 +1,141 @@
 package dev.openstudio.telecom
 
 import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.VideoProfile
 import dev.openstudio.audio.AudioTransportFactory
-import dev.openstudio.frontdesk.DeskConfig
+import dev.openstudio.frontdesk.DeskSettings
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.UUID
 
-data class LiveCall(
-    val number: String,
-    val name: String?,
-    val stir: String,
-)
-
+data class LiveCall(val number: String, val name: String?, val stir: String)
 enum class ScreenAction { REJECT, RING, SCREEN }
 
 object CallDirector {
     @Volatile var inCall: OpenStudioInCallService? = null
     @Volatile var call: Call? = null
-    @Volatile var action: ScreenAction = ScreenAction.RING
     val live = MutableStateFlow<LiveCall?>(null)
     val phase = MutableStateFlow("idle")
-
+    val diagnostic = MutableStateFlow("Receptionist ready; live automation is opt-in.")
+    private data class Decision(val live: LiveCall, val action: ScreenAction, val at: Long)
+    private var pending: Decision? = null
     private val main = Handler(Looper.getMainLooper())
     private var ringTimeout: Runnable? = null
+    private var activationTimeout: Runnable? = null
+    private var machinePending = false
+    private var screen = false
+    private var previousMute = false
+    private var token: String? = null
+    private val calls = mutableSetOf<Call>()
 
     fun remember(number: String, name: String?, stir: String, action: ScreenAction) {
-        this.action = action
-        live.value = LiveCall(number, name, stir)
+        pending = Decision(LiveCall(number, name, stir), action, SystemClock.elapsedRealtime())
     }
-
-    private fun isEmergency(number: String): Boolean {
-        val digits = number.filter { it.isDigit() }
-        return digits == "911" || digits == "112" || digits.endsWith("911") || digits.endsWith("112")
-    }
-
     fun onCallAdded(service: OpenStudioInCallService, added: Call) {
-        cancelRingTimeout()
-        inCall = service
-        call = added
-        val number = added.details?.handle?.schemeSpecificPart ?: ""
-        if (isEmergency(number)) {
-            action = ScreenAction.RING
-            service.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
-            phase.value = "ringing"
+        calls += added
+        if (calls.size > 1) {
+            cancelTimers()
+            takeover()
+            diagnostic.value = "Multiple calls present; automatic answering paused."
             return
         }
-        val currentAction = if (added.state != Call.STATE_RINGING ||
-            (action == ScreenAction.SCREEN && !AudioTransportFactory.cellularSupported)) {
-            ScreenAction.RING
-        } else action
-        action = ScreenAction.RING // Never reuse a previous decision for a later/outgoing call.
-        when (currentAction) {
-            ScreenAction.REJECT -> added.reject(false, null)
-            ScreenAction.RING -> {
-                service.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
-                phase.value = "ringing"
-                scheduleReceptionistTimeout(added)
+        inCall = service; call = added
+        val number = added.details.handle?.schemeSpecificPart.orEmpty()
+        val decision = pending?.takeIf { it.live.number == number && SystemClock.elapsedRealtime() - it.at < 15000 }
+        pending = null
+        live.value = decision?.live ?: LiveCall(number, added.details.callerDisplayName?.toString(), "B")
+        phase.value = if (added.state == Call.STATE_RINGING) "ringing" else "human"
+        val emergency = added.details.hasProperty(Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE) ||
+            number.filter(Char::isDigit).let { it.length < 7 }
+        if (added.state != Call.STATE_RINGING || emergency) return
+        if (decision?.action == ScreenAction.REJECT) { added.reject(false, null); return }
+        if (!AudioTransportFactory.automationAllowed) return
+        screen = decision?.action == ScreenAction.SCREEN
+        if (screen || !DeskSettings.config().ringFirst) answerIntoReceptionist()
+        else {
+            val task = Runnable {
+                if (call === added && calls.size == 1 && added.state == Call.STATE_RINGING && AudioTransportFactory.automationAllowed) answerIntoReceptionist()
             }
-            ScreenAction.SCREEN -> answerIntoReceptionist(service, added)
+            ringTimeout = task
+            main.postDelayed(task, DeskSettings.config().ringSeconds * 1000L)
         }
     }
-
-    private fun scheduleReceptionistTimeout(added: Call) {
-        val config = DeskConfig()
-        val timeoutMs = config.ringSeconds * 1000L
-        val task = Runnable {
-            if (call === added && added.state == Call.STATE_RINGING && AudioTransportFactory.cellularSupported) {
-                answerIntoReceptionist(inCall, added)
-            }
+    fun onStateChanged(changed: Call, state: Int) {
+        if (call !== changed) return
+        if (state != Call.STATE_RINGING) cancelRingTimeout()
+        when (state) {
+            Call.STATE_ACTIVE -> if (machinePending) startSession() else if (token == null) { phase.value = "human" }
+            Call.STATE_DISCONNECTED -> endSession()
+            Call.STATE_HOLDING -> takeover()
         }
-        ringTimeout = task
-        main.postDelayed(task, timeoutMs)
     }
-
-    private fun answerIntoReceptionist(service: OpenStudioInCallService?, added: Call) {
+    private fun answerIntoReceptionist() {
+        val current = call ?: return
+        if (current.state != Call.STATE_RINGING || !AudioTransportFactory.automationAllowed || calls.size != 1) return
         cancelRingTimeout()
-        added.answer(android.telecom.VideoProfile.STATE_AUDIO_ONLY)
-        routeMachine()
-        phase.value = "screening"
-        val ctx = service ?: return
-        val intent = Intent(ctx, CallSessionService::class.java)
-        if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent) else ctx.startService(intent)
+        machinePending = true
+        phase.value = "answering"
+        try {
+            current.answer(VideoProfile.STATE_AUDIO_ONLY)
+            val task = Runnable {
+                if (machinePending && call === current) {
+                    machinePending = false
+                    phase.value = if (current.state == Call.STATE_RINGING) "ringing" else "human"
+                    diagnostic.value = "Telecom did not activate the call within ten seconds."
+                }
+            }
+            activationTimeout = task; main.postDelayed(task, 10000)
+        } catch (e: Exception) { machinePending = false; diagnostic.value = "Answer failed: ${e.javaClass.simpleName}" }
     }
-
-    private fun cancelRingTimeout() {
-        ringTimeout?.let { main.removeCallbacks(it) }
-        ringTimeout = null
-    }
-
-    fun onCallRemoved(removed: Call) {
-        if (call == removed) {
-            cancelRingTimeout()
-            call = null
-            phase.value = "idle"
+    private fun startSession() {
+        val service = inCall ?: return
+        machinePending = false
+        activationTimeout?.let(main::removeCallbacks); activationTimeout = null
+        token = UUID.randomUUID().toString()
+        previousMute = service.callAudioState?.isMuted ?: false
+        try {
+            service.setMuted(true)
+            routeMachine()
+            phase.value = "screening"
+            service.startForegroundService(Intent(service, CallSessionService::class.java)
+                .putExtra("session", token).putExtra("screen", screen))
+        } catch (e: Exception) {
+            diagnostic.value = "Session start failed: ${e.javaClass.simpleName}"
+            takeover()
         }
     }
-
-    fun routeMachine() {
-        val mode = dev.openstudio.flow.StudioRepository.rules().transport
-        val route = if (mode == "shizuku") CallAudioState.ROUTE_EARPIECE else CallAudioState.ROUTE_BLUETOOTH
-        inCall?.setAudioRoute(route)
+    fun sessionMatches(id: String?) = id != null && token == id && call?.state == Call.STATE_ACTIVE
+    fun sessionFinished(id: String, success: Boolean) {
+        if (token != id) return
+        token = null
+        restoreMute()
+        if (success) call?.disconnect() else { phase.value = "human"; routeHuman(false) }
     }
-
-    fun routeHuman(speaker: Boolean) {
-        inCall?.setAudioRoute(if (speaker) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE)
+    private fun restoreMute() { runCatching { inCall?.setMuted(previousMute) } }
+    fun takeover() {
+        cancelTimers()
+        machinePending = false
+        val wasMachine = token != null
+        token = null
+        inCall?.let { it.stopService(Intent(it, CallSessionService::class.java)) }
+        if (wasMachine) restoreMute()
+        phase.value = if (call?.state == Call.STATE_RINGING) "ringing" else if (call == null) "idle" else "human"
     }
-
-    fun disconnect() {
-        call?.disconnect()
+    fun answerHuman() { takeover(); call?.answer(VideoProfile.STATE_AUDIO_ONLY) }
+    private fun cancelRingTimeout() { ringTimeout?.let(main::removeCallbacks); ringTimeout = null }
+    private fun cancelTimers() { cancelRingTimeout(); activationTimeout?.let(main::removeCallbacks); activationTimeout = null }
+    private fun endSession() { takeover(); phase.value = "idle" }
+    fun onCallRemoved(removed: Call) {
+        calls -= removed
+        if (call === removed) {
+            endSession(); call = null; live.value = null; inCall = null
+        }
     }
+    fun routeMachine() { inCall?.setAudioRoute(CallAudioState.ROUTE_EARPIECE) }
+    fun routeHuman(speaker: Boolean) { inCall?.setAudioRoute(if (speaker) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE) }
+    fun disconnect() { takeover(); call?.disconnect() }
 }

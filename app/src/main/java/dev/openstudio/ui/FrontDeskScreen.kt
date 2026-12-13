@@ -62,7 +62,8 @@ fun FrontDeskScreen() {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Local front desk", style = MaterialTheme.typography.headlineSmall)
-        Text("Offline menu simulator. Live cellular media is not connected.")
+        Text("Live receptionist: 25-second no-answer handoff, menu, bounded screening and consent-based voicemail. Preview below runs locally.")
+        LiveDeskControls()
         Text(speechStatus)
         OutlinedTextField(number, { number = it }, label = { Text("Test caller number (optional)") }, modifier = Modifier.fillMaxWidth())
         Button(onClick = {
@@ -88,7 +89,7 @@ fun FrontDeskScreen() {
         Button(onClick = {
             runCatching { DeskConfig.parse(draft) }.onSuccess {
                 config = it
-                prefs.edit().putString("config", DeskConfig.encode(it)).apply()
+                DeskSettings.save(it)
                 draft = DeskConfig.encode(it)
                 running = false; engine?.stop(); status = "Valid configuration saved."
             }.onFailure { status = "Not saved: ${it.message}" }
@@ -96,4 +97,38 @@ fun FrontDeskScreen() {
         OutlinedButton(onClick = { draft = DeskConfig.encode(DeskConfig()) }) { Text("Load default into editor") }
         Text(status)
     }
+}
+
+@Composable
+private fun LiveDeskControls() {
+    val phase by dev.openstudio.telecom.CallDirector.phase.collectAsState()
+    val diagnostic by dev.openstudio.telecom.CallDirector.diagnostic.collectAsState()
+    val bridge by dev.openstudio.shizuku.ShizukuBridgeManager.connectionStatus.collectAsState()
+    val live by dev.openstudio.telecom.CallDirector.live.collectAsState()
+    var enabled by remember { mutableStateOf(DeskSettings.enabled) }
+    var testing by remember { mutableStateOf(DeskSettings.testMode) }
+    var verified by remember { mutableStateOf(DeskSettings.verified) }
+    Text("Call: $phase | ${live?.number.orEmpty()}")
+    Text(bridge)
+    Text(diagnostic)
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Switch(enabled, onCheckedChange = { enabled = it; DeskSettings.enabled = it })
+        Text("Enable receptionist")
+    }
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Switch(testing, onCheckedChange = { testing = it; DeskSettings.testMode = it })
+        Text("Handset test mode (audio unverified)")
+    }
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Checkbox(verified, onCheckedChange = { verified = it; DeskSettings.verified = it })
+        Text("I confirmed caller hears prompts and keys 1/2/3 route correctly on this firmware.")
+    }
+    Text("Enable the Phone and Call screening roles in Rules, connect Shizuku, and install an offline English voice. Test mode allows the full flow before confirmation; it does not establish hardware support. Disable test mode after testing.")
+    if (live != null && phase != "idle") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { dev.openstudio.telecom.CallDirector.answerHuman() }) { Text(if (phase == "ringing") "Answer" else "Take over") }
+            OutlinedButton(onClick = { dev.openstudio.telecom.CallDirector.disconnect() }) { Text("End call") }
+        }
+    }
+    OutlinedButton(onClick = { DeskSettings.clearBlocked() }) { Text("Clear reviewed block list") }
 }

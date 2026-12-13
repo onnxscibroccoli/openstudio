@@ -45,8 +45,8 @@ class ShizukuAudioTransport(
             val n = minOf(data.size, dst.size)
             System.arraycopy(data, 0, dst, 0, n)
             n
-        } catch (_: Exception) {
-            0
+        } catch (e: Exception) {
+            throw IllegalStateException("Downlink bridge failed", e)
         }
     }
 

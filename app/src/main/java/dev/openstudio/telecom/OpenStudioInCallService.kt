@@ -7,7 +7,7 @@ import android.telecom.InCallService
 class OpenStudioInCallService : InCallService() {
     private val callback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
-            if (state == Call.STATE_DISCONNECTED) CallDirector.phase.value = "idle"
+            CallDirector.onStateChanged(call, state)
         }
     }
 

@@ -43,7 +43,7 @@ fun CallLedgerScreen() {
         Button(onClick = { share(context, "openstudio-ledger.csv", ledgerCsv(shown), "text/csv") }) { Text("Export CSV") }
         Button(onClick = { share(context, "openstudio-ledger.json", ledgerJson(shown), "application/json") }) { Text("Export JSON") }
         if (shown.isEmpty()) {
-            Text("No screened calls yet. When this app is the phone app, answered flows land here with a hash of the wav.")
+            Text("No screened calls yet. Receptionist outcomes appear here. Audio is saved only after the caller presses 9 to consent.")
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(shown, key = { it.id }) { row -> CallRow(row) }
@@ -57,13 +57,14 @@ private fun CallRow(row: CallRecord) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(row.displayName ?: row.number, style = MaterialTheme.typography.titleMedium)
         Text("${row.number}  ${row.stir}  ${row.disposition}  ${row.durationMs / 1000}s")
+        Button(onClick = { dev.openstudio.frontdesk.DeskSettings.block(row.number) }, enabled = dev.openstudio.frontdesk.DeskConfig.normalize(row.number) != null) { Text("Block this caller") }
         Text(row.nodePath, style = MaterialTheme.typography.bodySmall)
         Text(row.transcript, style = MaterialTheme.typography.bodySmall)
         Text(row.sha256, style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { play(row.wavPath) }, enabled = File(row.wavPath).exists()) { Text("Play recording") }
+        Button(onClick = { play(row.wavPath) }, enabled = row.wavPath.isNotBlank() && File(row.wavPath).isFile) { Text("Play recording") }
         Button(onClick = {
             val file = File(row.wavPath)
-            if (!file.exists()) return@Button
+            if (row.wavPath.isBlank() || !file.isFile) return@Button
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             val send = Intent(Intent.ACTION_SEND).setType("audio/wav").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(Intent.createChooser(send, "Recording"))

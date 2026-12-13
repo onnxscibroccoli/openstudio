@@ -10,7 +10,7 @@ class FrontDeskTest {
         assertTrue(desk.timeout().contains("Ian Cossette"))
         assertTrue(desk.timeout().contains("Friguls Gutter Cleaning"))
         assertTrue(desk.timeout().contains("other inquiries"))
-        assertTrue(desk.timeout().contains("spam prevention"))
+        assertTrue(desk.timeout().contains("spam prevention system"))
         desk.timeout()
         assertEquals(DeskRoute.SCREEN, desk.route)
     }

@@ -15,14 +15,19 @@ interface AudioTransport {
 }
 
 object AudioTransportFactory {
-    /** True only when the privileged Shizuku audio bridge is connected and usable. */
+    /** Connection alone does not establish modem audio support. */
     val cellularSupported: Boolean
-        get() = ShizukuBridgeManager.service() != null
+        get() = ShizukuBridgeManager.service() != null && dev.openstudio.frontdesk.DeskSettings.verified
+
+    val automationAllowed: Boolean
+        get() = dev.openstudio.frontdesk.DeskSettings.enabled && ShizukuBridgeManager.service() != null &&
+            (cellularSupported || dev.openstudio.frontdesk.DeskSettings.testMode)
 
     const val cellularUnavailableReason =
         "Cellular audio bridge unavailable: Shizuku privileged service not connected. Calls stay with the phone app."
 
     fun open(context: Context, mode: TransportMode, sampleRate: Int = 8000): AudioTransport {
+        require(mode != TransportMode.SCO) { "Local Bluetooth loopback is not a supported cellular endpoint" }
         val service = ShizukuBridgeManager.service()
             ?: throw IllegalStateException(cellularUnavailableReason)
         val transport = ShizukuAudioTransport(sampleRate, service)
