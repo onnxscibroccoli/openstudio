@@ -26,9 +26,21 @@ object CallDirector {
         live.value = LiveCall(number, name, stir)
     }
 
+    private fun isEmergency(number: String): Boolean {
+        val digits = number.filter { it.isDigit() }
+        return digits == "911" || digits == "112" || digits.endsWith("911") || digits.endsWith("112")
+    }
+
     fun onCallAdded(service: OpenStudioInCallService, added: Call) {
         inCall = service
         call = added
+        val number = added.details?.handle?.schemeSpecificPart ?: ""
+        if (isEmergency(number)) {
+            action = ScreenAction.RING
+            service.setAudioRoute(CallAudioState.ROUTE_EARPIECE)
+            phase.value = "ringing"
+            return
+        }
         val currentAction = if (added.state != Call.STATE_RINGING ||
             (action == ScreenAction.SCREEN && !dev.openstudio.audio.AudioTransportFactory.cellularSupported)) {
             ScreenAction.RING

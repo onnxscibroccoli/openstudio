@@ -16,6 +16,15 @@ int main() {
     auto response = parseSip("SIP/2.0 200 OK\r\nCSeq: 2 REGISTER\r\nContent-Length: 0\r\n\r\n");
     assert(response.status == 200);
     assert(hdr(response, "cseq") == "2 REGISTER");
+
+    // Malformed / oversized Content-Length
+    auto badLen = parseSip("INVITE sip:x SIP/2.0\r\nContent-Length: abc\r\n\r\nbody");
+    assert(badLen.method.empty());
+    auto huge = parseSip("INVITE sip:x SIP/2.0\r\nContent-Length: 100000\r\n\r\n" + std::string(100, 'x'));
+    assert(huge.method.empty());
+    auto missingSep = parseSip("REGISTER sip:x SIP/2.0\r\nCall-ID: nosep");
+    assert(missingSep.method.empty());
+
     auto& core = PbxCore::instance();
     assert(core.start(0) > 0);
     assert(core.upsertExtension("test", "local-test-password", "Test") == 0);
@@ -60,5 +69,5 @@ int main() {
     core.hangup(a);
     core.hangup(b);
     core.stop();
-    std::cout << "PBX parser, channel lifecycle and application-owned duplex PCM tests passed\n";
+    std::cout << "PBX parser, channel lifecycle, media isolation and application-owned duplex PCM tests passed\n";
 }

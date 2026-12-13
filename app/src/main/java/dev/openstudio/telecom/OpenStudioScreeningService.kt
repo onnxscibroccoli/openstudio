@@ -13,6 +13,12 @@ class OpenStudioScreeningService : CallScreeningService() {
     override fun onScreenCall(details: Call.Details) {
         if (Build.VERSION.SDK_INT >= 29 && details.callDirection != Call.Details.DIRECTION_INCOMING) return
         val number = details.handle?.schemeSpecificPart ?: ""
+        if (isEmergency(number)) {
+            // Never intercept, reject, or auto-answer emergency calls.
+            CallDirector.remember(number, callerName(details), stirOf(details), ScreenAction.RING)
+            respondToCall(details, CallResponse.Builder().build())
+            return
+        }
         val name = callerName(details)
         val stir = stirOf(details)
         // Android delivers callbacks to the user-authorized screening role; the dialer role is not required.
@@ -31,6 +37,11 @@ class OpenStudioScreeningService : CallScreeningService() {
             } else Unit
         }
         respondToCall(details, response.build())
+    }
+
+    private fun isEmergency(number: String): Boolean {
+        val digits = number.filter { it.isDigit() }
+        return digits == "911" || digits == "112" || digits.endsWith("911") || digits.endsWith("112")
     }
 
     private fun callerName(details: Call.Details): String? {

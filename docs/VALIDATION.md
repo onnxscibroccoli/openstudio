@@ -1,6 +1,7 @@
 # Validation and release gates
 
 Baseline inspected: ebeb0cce5bb9121e8bb6d13b73931f49d4728b33 (2026-12-12).
+Candidate updates on fix/shizuku-lifecycle as of 2026-12-12.
 
 ## Defects addressed
 
@@ -13,6 +14,11 @@ Baseline inspected: ebeb0cce5bb9121e8bb6d13b73931f49d4728b33 (2026-12-12).
 - CRLF SIP parsing stopped at an artificial blank line before reading headers.
 - PBX sockets exposed development credentials on all interfaces; now loopback only.
 - CI assembled an APK without tests/lint and replaced the same debug release asset.
+- Added Content-Length body size cap (64 KiB) and stricter digit/length validation
+  in parseSip to reject oversized or malformed payloads early.
+- Explicit emergency number (911/112) bypass in screening and CallDirector so
+  emergency calls always ring through and are never rejected or auto-answered
+  into an unverified transport.
 
 ## Evidence
 
