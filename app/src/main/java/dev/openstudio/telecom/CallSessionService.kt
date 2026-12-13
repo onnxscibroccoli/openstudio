@@ -79,11 +79,6 @@ class CallSessionService : Service() {
         super.onDestroy()
     }
 
-    private fun hasMic(): Boolean {
-        return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-    }
-
     private fun buildNotification(): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {

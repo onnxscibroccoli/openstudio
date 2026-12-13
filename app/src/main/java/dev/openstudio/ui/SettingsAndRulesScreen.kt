@@ -138,7 +138,7 @@ fun SettingsAndRulesScreen(
         Text("3. Accept both role prompts: call screening and phone app. Screening alone cannot answer into the flow.")
         Text("4. Allow microphone, phone, contacts, Bluetooth, and notifications. Then exempt battery limits.")
         Text("5. Shizuku Connected confirms authorization and the service handshake, not cellular audio support.")
-        Text("6. Cellular IVR, recording and AI answering remain unavailable until a duplex transport is verified. Normal calls continue to ring.")
+        Text("6. In Desk, enable receptionist and handset test mode for a full IVR test. Confirm far-end prompts and keypad routing before enabling verified mode.")
         Text("7. The PBX is available only on this device at 127.0.0.1:${PbxBridge.boundPort}; LAN exposure is disabled pending hardening.")
 
     }
