@@ -6,8 +6,8 @@ import kotlinx.serialization.json.Json
 @Serializable
 data class DeskConfig(
     val version: Int = 1,
-    val personalName: String = "Ian Jules Cossette",
-    val businessName: String = "Jules Gutter Cleaning",
+    val personalName: String = "Ian Cossette",
+    val businessName: String = "Friguls Gutter Cleaning",
     val waitSeconds: Int = 5,
     val ringSeconds: Int = 25,
     val ringFirst: Boolean = true,
@@ -73,16 +73,16 @@ class FrontDesk(private val config: DeskConfig) {
     }
 
     fun prompt(): String = when (stage) {
-        DeskStage.RINGING -> "Ringing handset. If unanswered, the local front desk menu begins."
-        DeskStage.PERSONAL -> "To leave a voicemail for ${config.personalName}, press one."
-        DeskStage.BUSINESS -> "To leave a voicemail for ${config.businessName}, press two."
-        DeskStage.OTHER -> "For any other inquiries, press three."
-        DeskStage.NOTICE -> "If you stay on the line without pressing a button, you will be routed to an automated spam filter. You may still press one, two, or three."
+        DeskStage.RINGING -> "Ringing handset. If unanswered within ${config.ringSeconds} seconds, the virtual receptionist takes over."
+        DeskStage.PERSONAL -> "Press one to leave a message for ${config.personalName}."
+        DeskStage.BUSINESS -> "Press two to leave a message for ${config.businessName}."
+        DeskStage.OTHER -> "For other inquiries, press three."
+        DeskStage.NOTICE -> "If you do not press anything, you will be rerouted to our spam prevention system. You may still press one, two, or three."
         DeskStage.FINISHED -> when (route) {
-            DeskRoute.PERSONAL -> "You reached the personal voicemail. Recording requires your permission."
+            DeskRoute.PERSONAL -> "You reached the voicemail for ${config.personalName}. Recording requires your permission."
             DeskRoute.BUSINESS_PRIORITY -> "You reached ${config.businessName}. Your inquiry will be marked as a priority. Recording requires your permission."
             DeskRoute.OTHER -> "You reached general inquiries. Recording requires your permission."
-            DeskRoute.SCREEN -> "This is an automated call screening service. If your call is legitimate, press one for personal voicemail, two for business, or three for other inquiries."
+            DeskRoute.SCREEN -> "This is an automated spam prevention system. If your call is legitimate, press one for ${config.personalName}, two for ${config.businessName}, or three for other inquiries."
             DeskRoute.RING -> "Answered by the handset."
             null -> ""
         }
