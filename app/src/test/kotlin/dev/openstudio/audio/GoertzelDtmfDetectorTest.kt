@@ -34,4 +34,17 @@ class GoertzelDtmfDetectorTest {
             assertEquals(digit.code, KotlinGoertzel.detectFrame(frame, 8000))
         }
     }
+
+    @Test fun rejectsSilenceNoiseAndSingleTone() {
+        val random = java.util.Random(27)
+        repeat(100) {
+            val noise = ShortArray(205) { (random.nextInt(16001) - 8000).toShort() }
+            assertEquals(0, KotlinGoertzel.detectFrame(noise, 8000))
+        }
+        assertEquals(0, KotlinGoertzel.detectFrame(ShortArray(205), 8000))
+        val tone = ShortArray(205) { (8000 * sin(2 * Math.PI * 697 * it / 8000)).toInt().toShort() }
+        assertEquals(0, KotlinGoertzel.detectFrame(tone, 8000))
+        val quiet = ShortArray(205) { ((sin(2 * Math.PI * 697 * it / 8000) + sin(2 * Math.PI * 1209 * it / 8000)) * 8).toInt().toShort() }
+        assertEquals(0, KotlinGoertzel.detectFrame(quiet, 8000))
+    }
 }

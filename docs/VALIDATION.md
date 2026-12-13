@@ -10,7 +10,7 @@ are matched by number with an expiry. Simultaneous calls pause automation.
 - Receptionist routes 1/2/3; no-input bounded screening; recovery from screening;
   consent/no-consent; invalid input; propagation of media failures.
 - WAV format/rate parsing, malformed chunks and odd-byte RIFF padding.
-- Existing FrontDesk configuration/state tests, Shizuku lifecycle tests and DTMF tests.
+- Existing FrontDesk configuration/state tests, Shizuku lifecycle tests, all native keypad digits/held-key/release tests, and Kotlin noise/silence/single-tone rejection.
 - Native PBX regression with AddressSanitizer/UBSan. In the local ptrace sandbox,
   LeakSanitizer cannot execute; local run uses detect_leaks=0. CI retains defaults.
 - CI runs Android unit tests, lint and all-ABI debug assembly. Consult the exact
@@ -30,7 +30,7 @@ revocation, Binder death, process death, concurrent calls and TalkBack.
   AudioTrack initialization, device preference and successful writes are insufficient.
 - App lifecycle/dialer UI acceptance on hardware, including call waiting and emergency
   behavior; automation intentionally stops for multiple simultaneous calls.
-- Owned durable release signing and compatible updates. This build is a debug candidate.
+- Owned durable release signing. CI caches a candidate key; a separate package APK permits testing without uninstalling older, differently signed builds.
 - Recording retention/deletion policy, broader PBX interoperability and security review.
   The native PBX is not the live receptionist's media route; no new SIP bridging claim.
 - The legacy FlowExecutionEngine is not invoked for live calls. Its experimental

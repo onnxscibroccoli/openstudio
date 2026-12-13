@@ -4,3 +4,6 @@
 /local.properties
 *.iml
 .cxx/
+
+.candidate-signing/
+dist/

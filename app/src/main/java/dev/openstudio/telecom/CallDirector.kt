@@ -19,6 +19,7 @@ object CallDirector {
     @Volatile var inCall: OpenStudioInCallService? = null
     @Volatile var call: Call? = null
     val live = MutableStateFlow<LiveCall?>(null)
+    val visibleCalls = MutableStateFlow<List<Call>>(emptyList())
     val phase = MutableStateFlow("idle")
     val diagnostic = MutableStateFlow("Receptionist ready; live automation is opt-in.")
     private data class Decision(val live: LiveCall, val action: ScreenAction, val at: Long)
@@ -37,6 +38,7 @@ object CallDirector {
     }
     fun onCallAdded(service: OpenStudioInCallService, added: Call) {
         calls += added
+        visibleCalls.value = calls.toList()
         if (calls.size > 1) {
             cancelTimers()
             takeover()
@@ -52,7 +54,7 @@ object CallDirector {
         val emergency = added.details.hasProperty(Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE) ||
             number.filter(Char::isDigit).let { it.length < 7 }
         if (added.state != Call.STATE_RINGING || emergency) return
-        if (decision?.action == ScreenAction.REJECT) { added.reject(false, null); return }
+        if (decision?.action == ScreenAction.REJECT) { runCatching { added.reject(false, null) }.onFailure { diagnostic.value = "Reject failed: ${it.javaClass.simpleName}" }; return }
         if (!AudioTransportFactory.automationAllowed) return
         screen = decision?.action == ScreenAction.SCREEN
         if (screen || !DeskSettings.config().ringFirst) answerIntoReceptionist()
@@ -113,7 +115,7 @@ object CallDirector {
         if (token != id) return
         token = null
         restoreMute()
-        if (success) call?.disconnect() else { phase.value = "human"; routeHuman(false) }
+        if (success) runCatching { call?.disconnect() }.onFailure { diagnostic.value = "Hangup failed: ${it.javaClass.simpleName}" } else { phase.value = "human"; routeHuman(false) }
     }
     private fun restoreMute() { runCatching { inCall?.setMuted(previousMute) } }
     fun takeover() {
@@ -125,17 +127,35 @@ object CallDirector {
         if (wasMachine) restoreMute()
         phase.value = if (call?.state == Call.STATE_RINGING) "ringing" else if (call == null) "idle" else "human"
     }
-    fun answerHuman() { takeover(); call?.answer(VideoProfile.STATE_AUDIO_ONLY) }
+    fun answerHuman(target: Call? = call) {
+        if (target == null || target !in calls) return
+        takeover()
+        call = target
+        live.value = LiveCall(target.details.handle?.schemeSpecificPart.orEmpty(), target.details.callerDisplayName?.toString(), "B")
+        runCatching {
+            if (target.state == Call.STATE_RINGING) target.answer(VideoProfile.STATE_AUDIO_ONLY)
+            else if (target.state == Call.STATE_HOLDING) target.unhold()
+        }.onFailure { diagnostic.value = "Answer/resume failed: ${it.javaClass.simpleName}" }
+        phase.value = if (target.state == Call.STATE_RINGING) "ringing" else "human"
+    }
     private fun cancelRingTimeout() { ringTimeout?.let(main::removeCallbacks); ringTimeout = null }
     private fun cancelTimers() { cancelRingTimeout(); activationTimeout?.let(main::removeCallbacks); activationTimeout = null }
     private fun endSession() { takeover(); phase.value = "idle" }
     fun onCallRemoved(removed: Call) {
         calls -= removed
+        visibleCalls.value = calls.toList()
         if (call === removed) {
-            endSession(); call = null; live.value = null; inCall = null
+            endSession()
+            call = calls.firstOrNull()
+            val remaining = call
+            if (remaining == null) { live.value = null; inCall = null }
+            else {
+                live.value = LiveCall(remaining.details.handle?.schemeSpecificPart.orEmpty(), remaining.details.callerDisplayName?.toString(), "B")
+                phase.value = if (remaining.state == Call.STATE_RINGING) "ringing" else "human"
+            }
         }
     }
     fun routeMachine() { inCall?.setAudioRoute(CallAudioState.ROUTE_EARPIECE) }
     fun routeHuman(speaker: Boolean) { inCall?.setAudioRoute(if (speaker) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE) }
-    fun disconnect() { takeover(); call?.disconnect() }
+    fun disconnect() { takeover(); runCatching { call?.disconnect() }.onFailure { diagnostic.value = "Hangup failed: ${it.javaClass.simpleName}" } }
 }

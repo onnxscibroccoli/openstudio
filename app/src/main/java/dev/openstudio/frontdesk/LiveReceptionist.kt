@@ -25,9 +25,12 @@ object LiveReceptionist {
         var writer: WavWriter? = null
         var file: File? = null
         var complete = false
+        val receivedSamples = java.util.concurrent.atomic.AtomicLong(0)
+        val peak = java.util.concurrent.atomic.AtomicInteger(0)
         try {
             val stream = AudioTransportFactory.open(context, StudioRepository.rules().mode(), 8000)
             transport = stream
+            events += "audio:${dev.openstudio.shizuku.ShizukuBridgeManager.service()?.lastError()}"
             val player = PromptPlayer(context, stream)
             withTimeout(240000) {
                 coroutineScope {
@@ -43,6 +46,8 @@ object LiveReceptionist {
                                 if (n > 1) {
                                     lastRead = SystemClock.elapsedRealtime()
                                     val pcm = buffer.toShorts(n - n % 2)
+                                    receivedSamples.addAndGet(pcm.size.toLong())
+                                    peak.accumulateAndGet(pcm.maxOf { kotlin.math.abs(it.toInt()) }) { a, b -> maxOf(a, b) }
                                     detector.push(pcm)?.let { digits.trySend(it) }
                                     frames.trySend(pcm)
                                 } else {
@@ -101,6 +106,7 @@ object LiveReceptionist {
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
                 runCatching { transport?.stopStream() }
+                events += "metrics:downlink_samples=${receivedSamples.get()};peak=${peak.get()}"
                 val target = file
                 if (target != null) runCatching { writer?.finish(target) }.onFailure {
                     events += "recording_finalize_failed:${it.javaClass.simpleName}"

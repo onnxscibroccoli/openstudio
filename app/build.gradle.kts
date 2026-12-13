@@ -27,7 +27,17 @@ android {
         }
     }
 
+    signingConfigs.getByName("debug") {
+        providers.gradleProperty("candidateKeystore").orNull?.let { storeFile = file(it) }
+    }
+
     buildTypes {
+        debug {
+            if (providers.gradleProperty("sideBySide").orNull == "true") {
+                applicationIdSuffix = ".candidate"
+                resValue("string", "app_name", "OpenStudio Candidate")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

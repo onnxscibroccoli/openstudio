@@ -105,6 +105,7 @@ private fun LiveDeskControls() {
     val diagnostic by dev.openstudio.telecom.CallDirector.diagnostic.collectAsState()
     val bridge by dev.openstudio.shizuku.ShizukuBridgeManager.connectionStatus.collectAsState()
     val live by dev.openstudio.telecom.CallDirector.live.collectAsState()
+    val calls by dev.openstudio.telecom.CallDirector.visibleCalls.collectAsState()
     var enabled by remember { mutableStateOf(DeskSettings.enabled) }
     var testing by remember { mutableStateOf(DeskSettings.testMode) }
     var verified by remember { mutableStateOf(DeskSettings.verified) }
@@ -128,6 +129,14 @@ private fun LiveDeskControls() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { dev.openstudio.telecom.CallDirector.answerHuman() }) { Text(if (phase == "ringing") "Answer" else "Take over") }
             OutlinedButton(onClick = { dev.openstudio.telecom.CallDirector.disconnect() }) { Text("End call") }
+        }
+    }
+    if (calls.size > 1) {
+        Text("Multiple calls: automation paused. Select a call to answer or resume.")
+        calls.forEach { target ->
+            OutlinedButton(onClick = { dev.openstudio.telecom.CallDirector.answerHuman(target) }) {
+                Text("Answer / resume ${target.details.handle?.schemeSpecificPart.orEmpty()}")
+            }
         }
     }
     OutlinedButton(onClick = { DeskSettings.clearBlocked() }) { Text("Clear reviewed block list") }

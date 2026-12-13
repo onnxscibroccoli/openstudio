@@ -62,6 +62,8 @@ class KotlinGoertzel(private val sampleRate: Int) {
         )
 
         fun detectFrame(frame: ShortArray, sampleRate: Int): Int {
+            val energy = frame.sumOf { val sample = it.toDouble() / 32768.0; sample * sample }
+            if (energy < frame.size * 0.00001) return 0
             val rowP = DoubleArray(4)
             val colP = DoubleArray(4)
             var rowSum = 0.0
@@ -83,9 +85,9 @@ class KotlinGoertzel(private val sampleRate: Int) {
                 if (i != ci) secondCol = maxOf(secondCol, colP[i])
             }
             val total = rowSum + colSum
-            if (total <= 0.0) return 0
+            if (total <= 0.0 || rowP[ri] + colP[ci] < energy * frame.size * 0.35) return 0
             if (rowP[ri] < total * 0.15 || colP[ci] < total * 0.15) return 0
-            if (rowP[ri] < secondRow * 1.6 || colP[ci] < secondCol * 1.6) return 0
+            if (rowP[ri] < secondRow * 4.0 || colP[ci] < secondCol * 4.0) return 0
             val twist = kotlin.math.abs(10.0 * kotlin.math.log10(rowP[ri] / colP[ci]))
             if (twist > 8.0) return 0
             return map[ri][ci].code

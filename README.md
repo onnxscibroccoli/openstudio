@@ -14,8 +14,10 @@ PBX remain available, but arbitrary flow graphs are not run by the live receptio
 
 ## One complete handset test
 
-1. Install the candidate APK without uninstalling an existing installation. A
-   signing mismatch requires a compatible signing key; uninstalling loses data.
+1. Install **OpenStudio-candidate.apk** (package `dev.openstudio.candidate`). It
+   installs alongside the old app, with its own settings, and avoids signing conflicts.
+   Do not uninstall the existing app. `OpenStudio-debug.apk` is also provided for
+   the original package, but cannot update older builds signed with a different key.
 2. In Rules, grant the Phone and Call screening roles and connect Shizuku 13+.
    Install an offline English Android TTS voice. Allow notifications.
 3. In Desk, enable receptionist and handset test mode. From a second phone, call
@@ -56,6 +58,6 @@ bash tests/native/run.sh
 ```
 
 CI uploads the APK and reports per commit. See [validation](docs/VALIDATION.md) and
-[configuration](docs/FRONT_DESK.md). Debug signing and unverified OEM media behavior
-remain release limitations. Repository-backed source is synchronized through Git;
+[configuration](docs/FRONT_DESK.md). The CI candidate key is cached for later builds; it is not an owned production
+release key. Unverified OEM media behavior remains a release limitation. Repository-backed source is synchronized through Git;
 no Google Drive mirror is asserted by this build.

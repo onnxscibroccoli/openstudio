@@ -34,6 +34,12 @@ double binPower(const int16_t* pcm, int count, double freq, int sampleRate) {
 }
 
 int detectFrame(const int16_t* pcm, int count, int sampleRate) {
+    double energy = 0.0;
+    for (int i = 0; i < count; ++i) {
+        const double sample = static_cast<double>(pcm[i]) / 32768.0;
+        energy += sample * sample;
+    }
+    if (energy < count * 0.00001) return 0;
     double rowPower[4];
     double colPower[4];
     double total = 0.0;
@@ -52,9 +58,9 @@ int detectFrame(const int16_t* pcm, int count, int sampleRate) {
         if (i != row && rowPower[i] > secondRow) secondRow = rowPower[i];
         if (i != col && colPower[i] > secondCol) secondCol = colPower[i];
     }
-    if (total <= 0.0) return 0;
+    if (total <= 0.0 || rowPower[row] + colPower[col] < energy * count * 0.35) return 0;
     if (rowPower[row] < total * 0.15 || colPower[col] < total * 0.15) return 0;
-    if (rowPower[row] < secondRow * 1.6 || colPower[col] < secondCol * 1.6) return 0;
+    if (rowPower[row] < secondRow * 4.0 || colPower[col] < secondCol * 4.0) return 0;
     const double ratio = rowPower[row] / colPower[col];
     if (ratio <= 0.0) return 0;
     const double twist = std::fabs(10.0 * std::log10(ratio));

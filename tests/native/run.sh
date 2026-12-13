@@ -8,3 +8,8 @@ ${CXX:-c++} -std=c++17 -Wall -Wextra -Wno-unused-function -pthread \
   -Itests/native/include tests/native/pbx_test.cpp \
   app/src/main/cpp/g711.cpp app/src/main/cpp/md5.cpp -o "$output/pbx_test"
 "$output/pbx_test"
+${CXX:-c++} -std=c++17 -Wall -Wextra \
+  -fsanitize=address,undefined -fno-omit-frame-pointer \
+  -Iapp/src/main/cpp tests/native/dtmf_test.cpp app/src/main/cpp/dtmf_goertzel.cpp \
+  -o "$output/dtmf_test"
+"$output/dtmf_test"

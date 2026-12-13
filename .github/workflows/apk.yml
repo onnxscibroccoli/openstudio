@@ -38,14 +38,22 @@ jobs:
       - name: Keep candidate debug signing identity across builds
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: openstudio-candidate-debug-keystore-v1
+          path: .candidate-signing/debug.keystore
+          key: openstudio-candidate-debug-keystore-v2
+      - name: Prepare candidate signing key
+        run: |
+          mkdir -p .candidate-signing
+          if [ ! -f .candidate-signing/debug.keystore ]; then
+            keytool -genkeypair -keystore .candidate-signing/debug.keystore -storepass android \
+              -keypass android -alias androiddebugkey -dname 'CN=OpenStudio Debug,O=Android,C=US' \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
       - name: Unit tests, lint and debug APK
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/openstudio-gradle.log"
           for attempt in 1 2 3; do
-            if gradle testDebugUnitTest lintDebug assembleDebug --no-daemon 2>&1 | tee "$log"; then
+            if gradle testDebugUnitTest lintDebug assembleDebug --no-daemon -PcandidateKeystore="$GITHUB_WORKSPACE/.candidate-signing/debug.keystore" 2>&1 | tee "$log"; then
               exit 0
             fi
             if [ "$attempt" -eq 3 ] || ! grep -Eq 'Received status code 429|429 Too Many Requests' "$log"; then
@@ -63,23 +71,31 @@ jobs:
           path: |
             app/build/reports/
             app/build/test-results/
+      - name: Assemble side-by-side candidate
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/OpenStudio-debug.apk
+          gradle assembleDebug --no-daemon -PsideBySide=true -PcandidateKeystore="$GITHUB_WORKSPACE/.candidate-signing/debug.keystore"
+          cp app/build/outputs/apk/debug/app-debug.apk dist/OpenStudio-candidate.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/OpenStudio-candidate.apk | grep "package: name='dev.openstudio.candidate'"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/OpenStudio-debug.apk > dist/signing.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs dist/OpenStudio-candidate.apk >> dist/signing.txt
       - name: Upload candidate APK
         uses: actions/upload-artifact@v4
         with:
           name: OpenStudio-debug-${{ github.sha }}
-          path: app/build/outputs/apk/debug/*.apk
+          path: dist/*
           if-no-files-found: error
       - name: Publish APK to latest-debug release
         if: success() && github.ref == 'refs/heads/fix/shizuku-lifecycle'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk="$(find app/build/outputs/apk/debug -name '*.apk' | head -1)"
-          cp "$apk" OpenStudio-debug.apk
-          sha256sum OpenStudio-debug.apk > OpenStudio-debug.apk.sha256
+          cp dist/OpenStudio-debug.apk dist/OpenStudio-candidate.apk .
+          sha256sum OpenStudio-debug.apk OpenStudio-candidate.apk > SHA256SUMS
           printf '%s\n' "${GITHUB_SHA}" > BUILD_COMMIT.txt
           tag="candidate-${GITHUB_SHA:0:12}"
-          gh release create "$tag" OpenStudio-debug.apk OpenStudio-debug.apk.sha256 BUILD_COMMIT.txt \
+          gh release create "$tag" OpenStudio-debug.apk OpenStudio-candidate.apk SHA256SUMS BUILD_COMMIT.txt dist/signing.txt \
             --target "$GITHUB_SHA" --prerelease --title "OpenStudio candidate ${GITHUB_SHA:0:12}" \
             --notes "Debug test candidate. Automated unit tests, lint and native sanitizers passed. Cellular far-end audio remains unverified; follow README.md for one complete handset acceptance test."
           if gh release view latest-debug >/dev/null 2>&1; then
