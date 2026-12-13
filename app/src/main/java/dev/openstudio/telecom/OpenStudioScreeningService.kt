@@ -8,6 +8,7 @@ import dev.openstudio.flow.NodeKind
 import dev.openstudio.flow.StudioRepository
 import dev.openstudio.flow.nationalNumber
 import dev.openstudio.flow.npaOf
+import dev.openstudio.frontdesk.DeskConfig
 
 class OpenStudioScreeningService : CallScreeningService() {
     override fun onScreenCall(details: Call.Details) {
@@ -26,8 +27,7 @@ class OpenStudioScreeningService : CallScreeningService() {
         val action = if (proposed == ScreenAction.SCREEN && !dev.openstudio.audio.AudioTransportFactory.cellularSupported) {
             ScreenAction.RING
         } else proposed
-        // A rejected call is handled here, never carried forward into an unrelated call.
-        CallDirector.remember(number, name, stir, ScreenAction.RING)
+        CallDirector.remember(number, name, stir, action)
         val response = CallResponse.Builder()
         when (action) {
             ScreenAction.REJECT -> response.setRejectCall(true).setDisallowCall(true).setSkipNotification(false)
@@ -63,6 +63,12 @@ class OpenStudioScreeningService : CallScreeningService() {
     }
 
     private fun fastAction(number: String, name: String?, stir: String): ScreenAction {
+        // Immediate spam path: area codes listed in the front-desk config go straight to the automation.
+        val npa = npaOf(number)
+        if (npa != null && npa in DeskConfig().screenAreaCodes) {
+            return ScreenAction.SCREEN
+        }
+
         val graph = StudioRepository.graph()
         val rules = StudioRepository.rules()
         var node = graph.nodes.find { it.id == graph.entryId } ?: return ScreenAction.RING
@@ -74,8 +80,8 @@ class OpenStudioScreeningService : CallScreeningService() {
                 NodeKind.AREA -> {
                     val allow = (rules.allowNpas + node.config.allowNpas).toSet()
                     val block = (rules.blockNpas + node.config.blockNpas).toSet()
-                    val npa = npaOf(number)
-                    if (npa == null || npa in block || npa !in allow) "block" else "allow"
+                    val n = npaOf(number)
+                    if (n == null || n in block || n !in allow) "block" else "allow"
                 }
                 NodeKind.REGEX -> {
                     val source = node.config.regex
