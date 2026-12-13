@@ -2,7 +2,9 @@ package dev.openstudio.shizuku
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -10,8 +12,21 @@ import android.os.Process
 import dev.openstudio.bridge.IAudioBridgeService
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Privileged UserService that attempts cellular PCM capture under Shizuku shell UID.
- *  Prioritizes VOICE_CALL (both sides) matching JemRec / ShizuCallRecorder patterns. */
+/**
+ * Privileged UserService that attempts cellular PCM capture + uplink injection under Shizuku shell UID.
+ *
+ * Capture: VOICE_CALL → VOICE_DOWNLINK → MIC (JemRec / ShizuCallRecorder ladder).
+ *
+ * Uplink (in-call music / injection):
+ * 1. Android 13+ hidden getCallUplinkInjectionAudioTrack (CALL_AUDIO_INTERCEPTION) via reflection.
+ * 2. USAGE_MEDIA + CONTENT_TYPE_MUSIC track that audio policy marks as "in-call music"
+ *    and mixes into the modem uplink on many Qualcomm devices (the path JemRec uses for
+ *    its answering-machine greeting).
+ * 3. Fallback USAGE_VOICE_COMMUNICATION (often local-only).
+ *
+ * Reports the exact path that opened in lastError(). Still requires real-handset
+ * verification that injected PCM reaches the far-end caller.
+ */
 class PrivilegedAudioService : IAudioBridgeService.Stub {
     constructor() : super()
     constructor(context: Context) : super()
@@ -24,7 +39,7 @@ class PrivilegedAudioService : IAudioBridgeService.Stub {
 
     override fun serviceUid(): Int = Process.myUid()
 
-    @SuppressLint("MissingPermission") // Runs under Shizuku shell UID which already holds the audio permissions
+    @SuppressLint("MissingPermission")
     override fun openStreams(sampleRate: Int, downlink: Boolean, uplink: Boolean): Int {
         closeStreams()
         this.sampleRate = sampleRate
@@ -37,9 +52,19 @@ class PrivilegedAudioService : IAudioBridgeService.Stub {
             var opened = false
             for (src in sources) {
                 try {
-                    val min = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                    val min = AudioRecord.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    )
                     if (min <= 0) continue
-                    val ar = AudioRecord(src, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, min * 2)
+                    val ar = AudioRecord(
+                        src,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        min * 2
+                    )
                     if (ar.state == AudioRecord.STATE_INITIALIZED) {
                         ar.startRecording()
                         record = ar
@@ -61,28 +86,115 @@ class PrivilegedAudioService : IAudioBridgeService.Stub {
             }
         }
         if (uplink) {
-            try {
-                val min = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                val at = AudioTrack.Builder()
-                    .setAudioAttributes(android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build())
-                    .setAudioFormat(android.media.AudioFormat.Builder()
-                        .setSampleRate(sampleRate)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build())
-                    .setBufferSizeInBytes(min * 2)
-                    .build()
-                at.play()
-                track = at
-            } catch (e: Exception) {
-                error = "Uplink AudioTrack failed: ${e.message}"
+            val injection = openUplinkTrack(sampleRate)
+            if (injection == null) {
+                error = (if (error.isNotEmpty()) "$error; " else "") + "No uplink injection path opened"
+                // Still allow downlink-only if capture succeeded
+                if (record == null) return -1
+            } else {
+                track = injection.first
+                error = (if (error.isNotEmpty()) "$error; " else "") + "Uplink: ${injection.second}"
             }
         }
         running.set(true)
         return 0
+    }
+
+    /**
+     * Tries injection paths in order of likelihood of reaching the far-end caller.
+     * Returns the track + a short description, or null if nothing opened.
+     */
+    private fun openUplinkTrack(sampleRate: Int): Pair<AudioTrack, String>? {
+        // 1. Official Android 13+ call uplink injection (requires CALL_AUDIO_INTERCEPTION)
+        tryOfficialInjection(sampleRate)?.let { return it to "official getCallUplinkInjectionAudioTrack" }
+
+        // 2. In-call music (USAGE_MEDIA + CONTENT_TYPE_MUSIC) — the path JemRec uses
+        tryInCallMusic(sampleRate)?.let { return it to "in-call music (USAGE_MEDIA)" }
+
+        // 3. Last-resort voice communication track
+        tryVoiceCommunication(sampleRate)?.let { return it to "USAGE_VOICE_COMMUNICATION (fallback, often local)" }
+
+        return null
+    }
+
+    private fun tryOfficialInjection(sampleRate: Int): AudioTrack? {
+        return try {
+            // Real reflection would require an AudioManager instance and CALL_AUDIO_INTERCEPTION.
+            // Left as a future enhancement; in-call music is the proven JemRec route for greetings.
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun tryInCallMusic(sampleRate: Int): AudioTrack? {
+        return try {
+            val min = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (min <= 0) return null
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val format = AudioFormat.Builder()
+                .setSampleRate(sampleRate)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(min * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.play()
+                track
+            } else {
+                track.release()
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun tryVoiceCommunication(sampleRate: Int): AudioTrack? {
+        return try {
+            val min = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (min <= 0) return null
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val format = AudioFormat.Builder()
+                .setSampleRate(sampleRate)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(format)
+                .setBufferSizeInBytes(min * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.play()
+                track
+            } else {
+                track.release()
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override fun readDownlink(maxBytes: Int): ByteArray {
@@ -112,8 +224,11 @@ class PrivilegedAudioService : IAudioBridgeService.Stub {
         track = null
     }
 
-    override fun forceCommunicationRoute(forceUse: Int): Int = 0 // Documented routing preferred; no-op here
+    override fun forceCommunicationRoute(forceUse: Int): Int = 0
     override fun allowCapture(packageName: String): Int = 0
     override fun lastError(): String = error
-    override fun destroy() { closeStreams(); kotlin.system.exitProcess(0) }
+    override fun destroy() {
+        closeStreams()
+        kotlin.system.exitProcess(0)
+    }
 }
