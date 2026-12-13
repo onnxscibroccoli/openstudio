@@ -7,10 +7,10 @@ class FrontDeskTest {
     @Test fun menuOrderAndTimeout() {
         val desk = FrontDesk(DeskConfig())
         assertTrue(desk.begin("6175550100").contains("Ringing handset"))
-        assertTrue(desk.timeout().contains("Ian Jules Cossette"))
-        assertTrue(desk.timeout().contains("Jules Gutter Cleaning"))
+        assertTrue(desk.timeout().contains("Ian Cossette"))
+        assertTrue(desk.timeout().contains("Friguls Gutter Cleaning"))
         assertTrue(desk.timeout().contains("other inquiries"))
-        assertTrue(desk.timeout().contains("spam filter"))
+        assertTrue(desk.timeout().contains("spam prevention"))
         desk.timeout()
         assertEquals(DeskRoute.SCREEN, desk.route)
     }
